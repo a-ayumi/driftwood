@@ -302,6 +302,13 @@ export class DriftwoodApp {
   }
 
   public render(): void {
+    const activeEl = document.activeElement
+    const chatFocused = activeEl instanceof HTMLInputElement && activeEl.classList.contains('chat-text-input')
+    const selStart = chatFocused ? activeEl.selectionStart : null
+    const selEnd = chatFocused ? activeEl.selectionEnd : null
+    const prevHandGrid = this.root.querySelector('.hand-grid')
+    const handScrollTop = prevHandGrid ? prevHandGrid.scrollTop : 0
+
     this.islandCanvas?.stop()
     this.islandCanvas = null
 
@@ -324,6 +331,16 @@ export class DriftwoodApp {
     }
 
     this.root.appendChild(wrapper)
+
+    const nextHandGrid = wrapper.querySelector('.hand-grid')
+    if (nextHandGrid && handScrollTop > 0) nextHandGrid.scrollTop = handScrollTop
+    if (chatFocused) {
+      const nextInp = wrapper.querySelector<HTMLInputElement>('.chat-text-input')
+      if (nextInp) {
+        nextInp.focus()
+        if (selStart !== null && selEnd !== null) nextInp.setSelectionRange(selStart, selEnd)
+      }
+    }
   }
 
   // ===== TITLE SCREEN =====
@@ -452,7 +469,7 @@ export class DriftwoodApp {
     }
     wrap.appendChild(onSec)
 
-    const guideSec = el('div', 'section-block')
+    const guideSec = el('div', 'section-block title-footer')
     guideSec.appendChild(
       btn('📖 ルール・カード図鑑', 'btn-block', () => {
         this.showGuideModal = true
@@ -686,7 +703,7 @@ export class DriftwoodApp {
       }
     }
 
-    // 1. Top Bar
+    // 1. Build Top Bar (placed below island canvas so mobile top edge blur never obscures buttons)
     const top = el('div', 'top-bar')
     const tLeft = el('div', 'top-left')
     tLeft.appendChild(el('span', 'tag tag-good', `Day${s.round}`))
@@ -734,18 +751,18 @@ export class DriftwoodApp {
       })
     )
     top.appendChild(tRight)
-    shell.appendChild(top)
 
     // 2. Main Split Body
     const body = el('div', 'play-body')
     const colBoard = el('div', 'col-board')
     const colControls = el('div', 'col-controls')
 
-    // Island Canvas (clean art without overlay text)
+    // Island Canvas (clean art at y=0 on mobile so top sky absorbs notch/blur cleanly)
     const canvasBox = el('div', 'island-canvas-box')
     const canvas = el('canvas', 'island-canvas')
     canvasBox.appendChild(canvas)
     colBoard.appendChild(canvasBox)
+    colBoard.appendChild(top)
 
     // Resources Bar (Clickable for detailed rules/breakdown)
     const needW = living.reduce((sum, p) => sum + (p.characterId === 'survivalist' ? 0 : p.characterId === 'burly' ? 2 : 1), 0)
@@ -772,28 +789,31 @@ export class DriftwoodApp {
     addResCell('🛶', `${s.rafts}/${needR}`, s.rafts >= needR ? '席OK' : `不${needR - s.rafts}`, s.rafts >= needR ? 'res-good' : s.currentWeather?.isHurricane ? 'res-danger' : '')
     colBoard.appendChild(resBar)
 
-    // Single compact slim banner if modifiers OR last ball draw
-    if (s.roundMods.forbiddenAction || s.roundMods.taxedResource || s.roundMods.nextWeatherPeekedByLeader) {
-      const parts: string[] = []
-      if (s.roundMods.forbiddenAction) parts.push(`🚧禁止:${s.roundMods.forbiddenAction}`)
-      if (s.roundMods.taxedResource) parts.push(`💰課税:${s.roundMods.taxedResource}`)
-      if (s.roundMods.nextWeatherPeekedByLeader) parts.push(`🔮明日:${s.roundMods.nextWeatherPeekedByLeader.label}`)
-      colBoard.appendChild(el('div', 'slim-banner', parts.join(' ｜ ')))
-    }
+    // Fixed single-line status slot (never shifts layout heights)
+    const statusParts: string[] = []
+    if (s.roundMods.forbiddenAction) statusParts.push(`🚧禁止:${s.roundMods.forbiddenAction}`)
+    if (s.roundMods.taxedResource) statusParts.push(`💰課税:${s.roundMods.taxedResource}`)
+    if (s.roundMods.nextWeatherPeekedByLeader) statusParts.push(`🔮明日:${s.roundMods.nextWeatherPeekedByLeader.label}`)
     if (s.lastBallDraw) {
       const b = s.lastBallDraw
       const ballsStr = b.balls.map((x) => (x.color === 'black' ? '⚫🐍' : `⚪${x.fish}`)).join(' ')
-      const txt =
+      statusParts.push(
         b.kind === 'fish'
           ? `🎣 ${b.playerName}: [${ballsStr}] → 食+${b.gained}`
           : b.bitten
             ? `🐍 ${b.playerName}: [${ballsStr}] 毒ヘビマヒ！`
             : `🪵 ${b.playerName}: [${ballsStr}] → 木+${b.gained}`
-      colBoard.appendChild(el('div', 'slim-banner', txt))
+      )
     }
+    const hasHighlight = statusParts.length > 0
+    const statusTxt = hasHighlight ? statusParts.join(' ｜ ') : s.logs[0]?.text ?? `Day${s.round} サバイバル中`
+    colBoard.appendChild(el('div', `status-slot${hasHighlight ? ' is-highlight' : ''}`, statusTxt))
 
-    // Players Grid (3 cols <= 6 players, 4 cols >= 7 players)
-    const pGrid = el('div', `players-grid ${s.players.length > 6 ? 'many-players' : ''}`)
+    // Players Grid (3 cols <= 6 players, 4 cols >= 7 players; fixed height slots)
+    const pGrid = el(
+      'div',
+      `players-grid${s.players.length > 6 ? ' many-players' : ''}${s.options.useExpansionCharacters ? ' has-chars' : ''}`
+    )
     const now = Date.now()
     const currentActor = s.players[s.currentActorIndex]
 
@@ -841,13 +861,15 @@ export class DriftwoodApp {
       topRow.appendChild(nameCol)
       tile.appendChild(topRow)
 
-      if (p.characterId) {
-        const ch = CHAR_BY_ID[p.characterId]
-        if (ch) tile.appendChild(el('div', 'player-char', `${ch.icon}${ch.name}`))
+      if (s.options.useExpansionCharacters) {
+        const ch = p.characterId ? CHAR_BY_ID[p.characterId] : undefined
+        tile.appendChild(el('div', 'player-char', ch ? `${ch.icon}${ch.name}` : ''))
       }
 
       if (p.speechBubble && p.speechUntil > now) {
-        tile.appendChild(el('div', 'speech-bubble', p.speechBubble))
+        tile.appendChild(el('div', 'speech-bubble is-speaking', p.speechBubble))
+      } else {
+        tile.appendChild(el('div', 'speech-bubble is-idle', ''))
       }
 
       pGrid.appendChild(tile)
@@ -856,7 +878,7 @@ export class DriftwoodApp {
 
     // Right / Lower Controls
     this.renderPhasePanel(colControls, s, me)
-    if (me) this.renderHandTray(colControls, s, me)
+    if (me && s.phase !== 'GAME_OVER') this.renderHandTray(colControls, s, me)
     this.renderChatBox(colControls, s, me)
 
     body.appendChild(colBoard)
@@ -881,7 +903,7 @@ export class DriftwoodApp {
   }
 
   private renderPhasePanel(parent: HTMLElement, s: GameState, me?: PlayerState): void {
-    const box = el('div', 'phase-panel')
+    const box = el('div', s.phase === 'GAME_OVER' ? 'phase-panel is-gameover' : 'phase-panel')
 
     const makeHead = (title: string, helpTitle: string, helpLines: string[]) => {
       const head = el('div', 'phase-head')
@@ -958,38 +980,36 @@ export class DriftwoodApp {
         )
       )
 
-      if (isMyTurn && me) {
-        const forbidden = s.roundMods.forbiddenAction
-        const stubbornBlocked = me.characterId === 'stubborn' ? s.roundMods.lastActorAction : null
-        const isDisabled = (a: ActionType) => forbidden === a || stubbornBlocked === a
+      const forbidden = s.roundMods.forbiddenAction
+      const stubbornBlocked = me?.characterId === 'stubborn' ? s.roundMods.lastActorAction : null
+      const isDisabled = (a: ActionType) => !isMyTurn || !me || forbidden === a || stubbornBlocked === a
 
-        const rainNow = Math.min(3, (s.currentWeather?.rain ?? 1) + s.roundMods.rainBonusFromDance)
-        const waterAmt =
-          me.characterId === 'foresighted'
-            ? rainNow === 0 ? 1 : rainNow === 3 ? 2 : rainNow
-            : rainNow === 0 && me.characterId === 'dowser' && s.rafts * 6 + s.wood >= 1
-              ? 2
-              : rainNow
+      const rainNow = Math.min(3, (s.currentWeather?.rain ?? 1) + s.roundMods.rainBonusFromDance)
+      const waterAmt =
+        me?.characterId === 'foresighted'
+          ? rainNow === 0 ? 1 : rainNow === 3 ? 2 : rainNow
+          : rainNow === 0 && me?.characterId === 'dowser' && s.rafts * 6 + s.wood >= 1
+            ? 2
+            : rainNow
 
-        const aGrid = el('div', 'action-grid')
-        aGrid.appendChild(
-          btn('🐟 釣り', 'btn-blue action-btn', () => this.dispatchIntent({ type: 'ACTION_FISH' }), isDisabled('fish'))
-        )
-        aGrid.appendChild(
-          btn(`💧 水汲み (+${waterAmt})`, 'btn-primary action-btn', () => this.dispatchIntent({ type: 'ACTION_WATER' }), isDisabled('water'))
-        )
-        aGrid.appendChild(
-          btn('📦 難破船探索', 'action-btn', () => this.dispatchIntent({ type: 'ACTION_SEARCH' }), isDisabled('search'))
-        )
-        aGrid.appendChild(
-          btn('🪵 伐採…', 'btn-amber action-btn', () => {
-            this.showWoodModal = true
-            sound.play('click')
-            this.render()
-          }, isDisabled('wood'))
-        )
-        box.appendChild(aGrid)
-      }
+      const aGrid = el('div', 'action-grid')
+      aGrid.appendChild(
+        btn('🐟 釣り', 'btn-blue action-btn', () => this.dispatchIntent({ type: 'ACTION_FISH' }), isDisabled('fish'))
+      )
+      aGrid.appendChild(
+        btn(`💧 水汲み (+${waterAmt})`, 'btn-primary action-btn', () => this.dispatchIntent({ type: 'ACTION_WATER' }), isDisabled('water'))
+      )
+      aGrid.appendChild(
+        btn('📦 難破船探索', 'action-btn', () => this.dispatchIntent({ type: 'ACTION_SEARCH' }), isDisabled('search'))
+      )
+      aGrid.appendChild(
+        btn('🪵 伐採…', 'btn-amber action-btn', () => {
+          this.showWoodModal = true
+          sound.play('click')
+          this.render()
+        }, isDisabled('wood'))
+      )
+      box.appendChild(aGrid)
 
       parent.appendChild(box)
       return
@@ -1143,7 +1163,7 @@ export class DriftwoodApp {
         const survived = go.survivorIds.includes(p.id)
         const rRow = el('div', `result-row ${survived ? 'is-survivor' : ''}`)
         rRow.appendChild(el('span', 'player-name', `${survived ? '⛵' : '💀'} ${p.name}`))
-        rRow.appendChild(el('span', 'res-sub', `+${go.scores[p.id] ?? 0}pt`))
+        rRow.appendChild(el('span', 'res-sub', `+${go.scores[p.id] ?? 0}pt (計${p.score})`))
         rGrid.appendChild(rRow)
       }
       box.appendChild(rGrid)
@@ -1222,7 +1242,7 @@ export class DriftwoodApp {
         this.render()
       })
     )
-    const inp = el('input', 'text-input')
+    const inp = el('input', 'text-input chat-text-input')
     inp.type = 'text'
     inp.maxLength = 100
     inp.placeholder = me ? `${me.name} として発言…` : '発言…'

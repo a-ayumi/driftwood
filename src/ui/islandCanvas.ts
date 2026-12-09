@@ -7,13 +7,21 @@ interface Raindrop {
   len: number
 }
 
+let sharedClock = 0
+const SHARED_RAINDROPS: Raindrop[] = Array.from({ length: 45 }, () => ({
+  x: Math.random(),
+  y: Math.random(),
+  speed: 0.6 + Math.random() * 0.8,
+  len: 8 + Math.random() * 10,
+}))
+
 export class IslandCanvas {
   private canvas: HTMLCanvasElement
   private ctx: CanvasRenderingContext2D
   private quality: 'high' | 'low' = 'high'
   private rafId: number | null = null
   private t = 0
-  private raindrops: Raindrop[] = []
+  private raindrops: Raindrop[] = SHARED_RAINDROPS
   private latestState: GameState | null = null
 
   constructor(canvas: HTMLCanvasElement) {
@@ -21,14 +29,7 @@ export class IslandCanvas {
     const context = canvas.getContext('2d')
     if (!context) throw new Error('2D canvas unavailable')
     this.ctx = context
-    for (let i = 0; i < 45; i++) {
-      this.raindrops.push({
-        x: Math.random(),
-        y: Math.random(),
-        speed: 0.6 + Math.random() * 0.8,
-        len: 8 + Math.random() * 10,
-      })
-    }
+    this.t = sharedClock
   }
 
   public setQuality(q: 'high' | 'low'): void {
@@ -54,6 +55,7 @@ export class IslandCanvas {
       const dt = Math.min(0.05, (now - last) / 1000)
       last = now
       this.t += dt
+      sharedClock = this.t
       if (this.quality === 'high') {
         this.draw()
       }
@@ -95,8 +97,8 @@ export class IslandCanvas {
       s?.phase === 'TIE_BREAK' ||
       s?.phase === 'LAST_STAND'
 
-    // 1. Sky Gradient
-    const sky = ctx.createLinearGradient(0, 0, 0, h * 0.72)
+    // 1. Sky Gradient (top ~28% stays open gradient for notch/Liquid Glass blur)
+    const sky = ctx.createLinearGradient(0, 0, 0, h * 0.74)
     if (isHurricane) {
       sky.addColorStop(0, '#1e1b4b')
       sky.addColorStop(1, '#4c1d95')
@@ -124,22 +126,22 @@ export class IslandCanvas {
     } else if (!isHurricane && !inCrisis && rain === 0) {
       ctx.fillStyle = '#fde047'
       ctx.beginPath()
-      ctx.arc(w * 0.84, h * 0.24, 14 * scale, 0, Math.PI * 2)
+      ctx.arc(w * 0.84, h * 0.34, 14 * scale, 0, Math.PI * 2)
       ctx.fill()
       ctx.fillStyle = 'rgba(253, 224, 71, 0.25)'
       ctx.beginPath()
-      ctx.arc(w * 0.84, h * 0.24, 21 * scale, 0, Math.PI * 2)
+      ctx.arc(w * 0.84, h * 0.34, 21 * scale, 0, Math.PI * 2)
       ctx.fill()
     }
 
-    // Clouds
+    // Clouds (shifted lower so top sky stays clean)
     const cloudColor = isHurricane ? '#312e81' : rain >= 2 ? '#475569' : 'rgba(255,255,255,0.85)'
     const drift = this.quality === 'high' ? (this.t * 8) % (w + 120) : 40
-    this.drawCloud(ctx, ((drift + 20) % (w + 100)) - 50, h * 0.2, 1.0 * scale, cloudColor)
-    this.drawCloud(ctx, ((drift * 0.7 + w * 0.55) % (w + 100)) - 50, h * 0.14, 0.8 * scale, cloudColor)
+    this.drawCloud(ctx, ((drift + 20) % (w + 100)) - 50, h * 0.30, 0.95 * scale, cloudColor)
+    this.drawCloud(ctx, ((drift * 0.7 + w * 0.55) % (w + 100)) - 50, h * 0.24, 0.76 * scale, cloudColor)
 
     // 2. Ocean
-    const seaY = h * 0.64
+    const seaY = h * 0.68
     const seaGrad = ctx.createLinearGradient(0, seaY, 0, h)
     seaGrad.addColorStop(0, isHurricane ? '#1e3a8a' : inCrisis ? '#0f172a' : '#0284c7')
     seaGrad.addColorStop(1, isHurricane ? '#0f172a' : '#0369a1')
@@ -151,7 +153,7 @@ export class IslandCanvas {
     ctx.lineWidth = Math.max(1.1, 1.6 * itemScale)
     for (let row = 0; row < 2; row++) {
       ctx.beginPath()
-      const baseY = seaY + Math.max(6, (h - seaY) * (0.28 + row * 0.38))
+      const baseY = seaY + Math.max(5, (h - seaY) * (0.28 + row * 0.38))
       for (let x = 0; x <= w; x += 14) {
         const y = baseY + Math.sin(x * 0.05 + this.t * (isHurricane ? 5 : 2) + row) * (isHurricane ? 2.5 : 1.3)
         if (x === 0) ctx.moveTo(x, y)
@@ -161,7 +163,7 @@ export class IslandCanvas {
     }
 
     // 3. Desert Island Beach (Left-Center)
-    const rise = Math.min(h * 0.24, 26 * scale)
+    const rise = Math.min(h * 0.22, 24 * scale)
     ctx.fillStyle = '#f59e0b'
     ctx.beginPath()
     ctx.moveTo(0, h)
@@ -180,13 +182,13 @@ export class IslandCanvas {
     ctx.closePath()
     ctx.fill()
 
-    // Palm Trees (clamped inside top edge so fronds never clip)
+    // Palm Trees (kept below ~26% height so upper sky stays clear for safe-area)
     const sway = this.quality === 'high' ? Math.sin(this.t * (isHurricane ? 6 : 1.6)) * (isHurricane ? 5 * scale : 2 * scale) : 0
-    const frondSafeMargin = Math.max(10, 12 * itemScale)
+    const frondSafeMargin = Math.max(h * 0.26 + 6 * itemScale, 12 * itemScale)
     const palmBase1 = seaY - rise * 0.46
     const palmBase2 = seaY - rise * 0.62
-    const palmH1 = Math.max(20, Math.min(palmBase1 - frondSafeMargin, 34 * scale))
-    const palmH2 = Math.max(24, Math.min(palmBase2 - frondSafeMargin, 40 * scale))
+    const palmH1 = Math.max(15, Math.min(palmBase1 - frondSafeMargin, 34 * scale))
+    const palmH2 = Math.max(18, Math.min(palmBase2 - frondSafeMargin, 40 * scale))
     this.drawPalm(ctx, w * 0.16, palmBase1, palmH1, -4 * itemScale + sway, itemScale)
     this.drawPalm(ctx, w * 0.27, palmBase2, palmH2, 5 * itemScale + sway * 1.1, itemScale)
 
@@ -223,13 +225,13 @@ export class IslandCanvas {
     const rafts = Math.min(10, s?.rafts ?? 0)
     const raftCols = 4
     const raftStepX = Math.min(38 * itemScale, (w * 0.38) / raftCols)
-    const oceanSpan = Math.max(12, h - (seaY + 10) - 8 * itemScale)
+    const oceanSpan = Math.max(10, h - (seaY + 8) - 8 * itemScale)
     const raftRows = Math.max(1, Math.ceil(rafts / raftCols))
     const rowStepY = Math.min(16 * itemScale, oceanSpan / Math.max(1, raftRows))
     for (let r = 0; r < rafts; r++) {
       const rx = w * 0.59 + (r % raftCols) * raftStepX
-      const rawY = seaY + 8 + Math.floor(r / raftCols) * rowStepY + (this.quality === 'high' ? Math.sin(this.t * 2.5 + r) * 1.4 : 0)
-      const ry = Math.max(seaY + 8, Math.min(h - 10 * itemScale, rawY))
+      const rawY = seaY + 6 + Math.floor(r / raftCols) * rowStepY + (this.quality === 'high' ? Math.sin(this.t * 2.5 + r) * 1.4 : 0)
+      const ry = Math.max(seaY + 6, Math.min(h - 9 * itemScale, rawY))
       this.drawMiniRaft(ctx, rx, ry, itemScale)
     }
 

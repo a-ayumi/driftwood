@@ -44,27 +44,33 @@ def main():
             assert sim_base["stalledGames"] == 0, f"Stalled base games: {sim_base['stalledGames']}"
             assert sim_exp["stalledGames"] == 0, f"Stalled exp games: {sim_exp['stalledGames']}"
 
-            # Screenshot 1: Mobile Title + non-overlap & zero-scroll check
+            # Screenshot 1: Mobile Title + safe-edge, non-overlap & zero-scroll check
             title_check = page.evaluate("""() => {
                 const doc = document.documentElement;
                 const svg = document.querySelector('.avatar-btn .avatar-svg');
                 const hint = document.querySelector('.avatar-tap-hint');
+                const logo = document.querySelector('.hero-logo');
+                const footerBtn = document.querySelector('.title-footer button');
                 const svgRect = svg ? svg.getBoundingClientRect() : null;
                 const hintRect = hint ? hint.getBoundingClientRect() : null;
+                const logoRect = logo ? logo.getBoundingClientRect() : null;
+                const footerRect = footerBtn ? footerBtn.getBoundingClientRect() : null;
                 return {
                     docOk: doc.scrollHeight <= doc.clientHeight + 1,
                     docSizes: [doc.scrollHeight, doc.clientHeight],
                     avatarNoOverlap: Boolean(svgRect && hintRect && hintRect.top >= svgRect.bottom - 1),
-                    svgBottom: svgRect ? svgRect.bottom : null,
-                    hintTop: hintRect ? hintRect.top : null,
+                    logoTop: logoRect ? logoRect.top : null,
+                    footerClearance: footerRect ? (844 - footerRect.bottom) : null,
                 };
             }""")
             print("TITLE_CHECK:", title_check)
             assert title_check["docOk"], f"Title scroll overflow: {title_check}"
             assert title_check["avatarNoOverlap"], f"Avatar hint overlaps SVG: {title_check}"
+            assert title_check["logoTop"] is not None and title_check["logoTop"] >= 28, f"Title too close to top edge: {title_check}"
+            assert title_check["footerClearance"] is not None and title_check["footerClearance"] >= 20, f"Title footer too close to bottom edge: {title_check}"
             page.screenshot(path=os.path.join(SHOTS, "mobile_title.png"))
 
-            # Screenshot 2: Mobile Online Lobby with QR + zero-scroll check
+            # Screenshot 2: Mobile Online Lobby with QR + safe-edge & zero-scroll check
             page.get_by_text("同一ブラウザテスト").click()
             page.wait_for_timeout(350)
             page.get_by_text("+CPU").click()
@@ -72,9 +78,23 @@ def main():
             page.wait_for_timeout(350)
             qr_present = page.evaluate("() => { const c = document.querySelector('.qr-box canvas'); return Boolean(c && c.width > 0); }")
             assert qr_present, "QR canvas did not render!"
-            lobby_check = page.evaluate("() => { const doc = document.documentElement; return { docOk: doc.scrollHeight <= doc.clientHeight + 1, sizes: [doc.scrollHeight, doc.clientHeight] }; }")
+            lobby_check = page.evaluate("""() => {
+                const doc = document.documentElement;
+                const topBtn = document.querySelector('.lobby-topbar button');
+                const footBtn = document.querySelector('.lobby-footer button');
+                const tr = topBtn ? topBtn.getBoundingClientRect() : null;
+                const fr = footBtn ? footBtn.getBoundingClientRect() : null;
+                return {
+                    docOk: doc.scrollHeight <= doc.clientHeight + 1,
+                    sizes: [doc.scrollHeight, doc.clientHeight],
+                    topBtnTop: tr ? tr.top : null,
+                    footerClearance: fr ? (844 - fr.bottom) : null,
+                };
+            }""")
             print("LOBBY_CHECK:", lobby_check)
             assert lobby_check["docOk"], f"Lobby overflow: {lobby_check}"
+            assert lobby_check["topBtnTop"] is not None and lobby_check["topBtnTop"] >= 28, f"Lobby topbar too close to top: {lobby_check}"
+            assert lobby_check["footerClearance"] is not None and lobby_check["footerClearance"] >= 20, f"Lobby footer too close to bottom: {lobby_check}"
             page.screenshot(path=os.path.join(SHOTS, "mobile_lobby_qr.png"))
 
             # Start Quick Solo 6-player (with expansion characters enabled to test visual richness)
@@ -95,13 +115,33 @@ def main():
             page.wait_for_timeout(350)
             page.screenshot(path=os.path.join(SHOTS, "mobile_day.png"))
 
-            # Verify zero vertical overflow, sharp 0px corners, zero hand/chat gap, and unclipped 2-col hand cards
+            snap_js = """() => {
+                const pick = (sel) => {
+                    const el = document.querySelector(sel);
+                    return el ? Math.round(el.getBoundingClientRect().top * 10) / 10 : null;
+                };
+                return {
+                    res: pick('.resources-bar'),
+                    grid: pick('.players-grid'),
+                    phase: pick('.phase-panel'),
+                    hand: pick('.hand-section'),
+                    chat: pick('.chat-bar'),
+                };
+            }"""
+
+            # Verify zero vertical overflow, sharp 0px corners, safe top/bottom clearance, zero hand/chat gap, unclipped cards
             layout_check = page.evaluate("""() => {
                 const doc = document.documentElement;
                 const shell = document.querySelector('.play-shell');
                 const body = document.querySelector('.play-body');
+                const canvasBox = document.querySelector('.island-canvas-box');
+                const topBar = document.querySelector('.top-bar');
+                const chatRow = document.querySelector('.chat-input-row');
                 const hand = document.querySelector('.hand-section');
                 const chat = document.querySelector('.chat-bar');
+                const canvasRect = canvasBox ? canvasBox.getBoundingClientRect() : null;
+                const topRect = topBar ? topBar.getBoundingClientRect() : null;
+                const rowRect = chatRow ? chatRow.getBoundingClientRect() : null;
                 const handRect = hand ? hand.getBoundingClientRect() : null;
                 const chatRect = chat ? chat.getBoundingClientRect() : null;
                 const handCards = [...document.querySelectorAll('.hand-item')];
@@ -118,9 +158,9 @@ def main():
                     docOk: doc.scrollHeight <= doc.clientHeight + 1,
                     shellOk: shell ? shell.scrollHeight <= shell.clientHeight + 1 : false,
                     bodyOk: body ? body.scrollHeight <= body.clientHeight + 1 : false,
-                    docSizes: [doc.scrollHeight, doc.clientHeight],
-                    shellSizes: shell ? [shell.scrollHeight, shell.clientHeight] : null,
-                    bodySizes: body ? [body.scrollHeight, body.clientHeight] : null,
+                    topBelowCanvas: Boolean(canvasRect && topRect && topRect.top >= canvasRect.bottom - 1 && topRect.top >= 85),
+                    topBarTop: topRect ? topRect.top : null,
+                    chatBottomClearance: rowRect ? (844 - rowRect.bottom) : null,
                     handChatGap: (handRect && chatRect) ? Math.abs(chatRect.top - handRect.bottom) : null,
                     handCardCount: handCards.length,
                     clippedCardCount: clippedCards.length,
@@ -130,8 +170,12 @@ def main():
             print("MOBILE_6P_LAYOUT:", layout_check)
             assert layout_check["docOk"] and layout_check["shellOk"] and layout_check["bodyOk"], f"Mobile 6p overflow: {layout_check}"
             assert not layout_check["nonZeroRadii"], f"Rounded borders found: {layout_check['nonZeroRadii']}"
+            assert layout_check["topBelowCanvas"], f"Top bar should sit >=85px below canvas: {layout_check}"
+            assert layout_check["chatBottomClearance"] is not None and layout_check["chatBottomClearance"] >= 20, f"Chat input too close to bottom edge: {layout_check}"
             assert layout_check["handChatGap"] is not None and layout_check["handChatGap"] <= 2, f"Gap between hand and chat: {layout_check}"
             assert layout_check["handCardCount"] >= 4 and layout_check["clippedCardCount"] == 0, f"Hand cards clipped horizontally: {layout_check}"
+
+            snap_state1 = page.evaluate(snap_js)
 
             # Tap-to-reveal resource breakdown modal
             page.locator(".res-cell").first.click()
@@ -143,7 +187,7 @@ def main():
             page.locator(".modal-card button", has_text="閉じる").click()
             page.wait_for_timeout(200)
 
-            # Screenshot 4: Wood risk selection modal & action draw
+            # Screenshot 4: Wood risk selection modal & action draw + speech bubble injection (State 2 stability check)
             page.locator("button.action-btn", has_text="伐採").click()
             page.wait_for_timeout(250)
             page.locator(".modal-card button.risk-pill", has_text="+2玉").click()
@@ -154,7 +198,28 @@ def main():
             ball_draw = page.evaluate("() => window.__driftwood.state().lastBallDraw")
             assert ball_draw is not None, "Wood action did not record ball draw!"
 
-            # Screenshot 5: Voting crisis with storm weather (ensure player 0 is not sick so vote buttons appear)
+            page.evaluate("""() => {
+                const hs = window.__driftwood.app.hostSession;
+                hs.engine.state.players[0].speechBubble = '木材をたくさん持ち帰るぞ！';
+                hs.engine.state.players[0].speechUntil = Date.now() + 8000;
+                hs.submitIntent(hs.hostId, { type: 'DISMISS_PEEK' });
+            }""")
+            page.wait_for_timeout(200)
+            snap_state2 = page.evaluate(snap_js)
+
+            # State 3 stability check: CPU's turn (action buttons dimmed, zero layout collapse)
+            page.evaluate("""() => {
+                const hs = window.__driftwood.app.hostSession;
+                hs.engine.state.phase = 'ACTION';
+                hs.engine.state.currentActorIndex = 1;
+                hs.submitIntent(hs.hostId, { type: 'DISMISS_PEEK' });
+            }""")
+            page.wait_for_timeout(200)
+            cpu_turn_btns = page.evaluate("() => [...document.querySelectorAll('.action-grid .action-btn')].every(b => b.disabled)")
+            assert cpu_turn_btns, "Action buttons should stay visible and disabled during CPU turn!"
+            snap_state3 = page.evaluate(snap_js)
+
+            # Screenshot 5: Voting crisis with storm weather (State 4 stability check)
             page.evaluate("""() => {
                 const eng = window.__driftwood.engine;
                 eng.state.players[0].sick = false;
@@ -176,6 +241,17 @@ def main():
             print("MOBILE_VOTING_6P:", vote_check)
             assert vote_check["voteBtns"] > 0, f"Voting buttons missing: {vote_check}"
             assert vote_check["shellOk"] and vote_check["bodyOk"], f"Mobile 6p voting overflow: {vote_check}"
+            snap_state4 = page.evaluate(snap_js)
+
+            # Verify <= 1px shift across all 4 states for every landmark!
+            snaps = [snap_state1, snap_state2, snap_state3, snap_state4]
+            print("STABILITY_SNAPS:", snaps)
+            for key in ["res", "grid", "phase", "hand", "chat"]:
+                vals = [s[key] for s in snaps]
+                assert all(v is not None for v in vals), f"Missing landmark {key}: {snaps}"
+                drift = max(vals) - min(vals)
+                assert drift <= 1.0, f"Layout jitter detected on '{key}' ({vals}, drift={drift}px)!"
+
             page.screenshot(path=os.path.join(SHOTS, "mobile_voting.png"))
 
             # Screenshot 6: Result screen
@@ -195,14 +271,32 @@ def main():
             result_check = page.evaluate("""() => {
                 const shell = document.querySelector('.play-shell');
                 const body = document.querySelector('.play-body');
+                const panel = document.querySelector('.phase-panel.is-gameover');
+                const chat = document.querySelector('.chat-bar');
+                const panelRect = panel ? panel.getBoundingClientRect() : null;
+                const chatRect = chat ? chat.getBoundingClientRect() : null;
+                const btns = panel ? [...panel.querySelectorAll('button')] : [];
+                const againBtn = btns.find(b => b.textContent && b.textContent.includes('もう1戦'));
+                const titleBtn = btns.find(b => b.textContent && b.textContent.includes('タイトルへ'));
+                const insidePanel = (btn) => {
+                    if (!btn || !panelRect) return false;
+                    const r = btn.getBoundingClientRect();
+                    return r.top >= panelRect.top - 1 && r.bottom <= panelRect.bottom + 1;
+                };
                 return {
                     rows: document.querySelectorAll('.result-row').length,
                     shellOk: shell ? shell.scrollHeight <= shell.clientHeight + 1 : false,
                     bodyOk: body ? body.scrollHeight <= body.clientHeight + 1 : false,
+                    panelNoScroll: panel ? panel.scrollHeight <= panel.clientHeight + 1 : false,
+                    againVisible: insidePanel(againBtn),
+                    titleVisible: insidePanel(titleBtn),
+                    panelChatGap: (panelRect && chatRect) ? Math.abs(chatRect.top - panelRect.bottom) : null,
                 };
             }""")
             print("MOBILE_RESULT_6P:", result_check)
             assert result_check["rows"] == 6 and result_check["shellOk"] and result_check["bodyOk"], f"Result layout invalid: {result_check}"
+            assert result_check["panelNoScroll"] and result_check["againVisible"] and result_check["titleVisible"], f"GAME_OVER buttons clipped: {result_check}"
+            assert result_check["panelChatGap"] is not None and result_check["panelChatGap"] <= 2, f"Gap between GAME_OVER panel and chat: {result_check}"
             page.screenshot(path=os.path.join(SHOTS, "mobile_result.png"))
 
             # Verify 12-player ACTION and VOTING fit cleanly in 390x844 with zero vertical overflow + capture mobile_12p.png
@@ -258,6 +352,29 @@ def main():
             }""")
             print("MOBILE_12P_VOTING:", vote_12p)
             assert vote_12p["voteBtns"] > 0 and vote_12p["shellOk"] and vote_12p["bodyOk"], f"Mobile 12p voting overflow: {vote_12p}"
+
+            # Compact mobile viewport (390x715, Safari bars open) zero-outer-scroll check
+            page.set_viewport_size({"width": 390, "height": 715})
+            page.evaluate("""() => {
+                const hs = window.__driftwood.app.hostSession;
+                hs.engine.state.phase = 'ACTION';
+                hs.engine.state.currentActorIndex = 0;
+                hs.submitIntent(hs.hostId, { type: 'DISMISS_PEEK' });
+            }""")
+            page.wait_for_timeout(200)
+            c12 = page.evaluate("() => { const d = document.documentElement; const s = document.querySelector('.play-shell'); return { docOk: d.scrollHeight <= d.clientHeight + 1, shellOk: s ? s.scrollHeight <= s.clientHeight + 1 : false, sizes: [d.scrollHeight, d.clientHeight] }; }")
+            page.evaluate("""() => {
+                window.__driftwood.startQuickSolo(6, { useExpansionCards: true, useExpansionCharacters: true, useExpansionEvents: false });
+                const hs = window.__driftwood.app.hostSession;
+                hs.engine.state.phase = 'ACTION';
+                hs.engine.state.currentActorIndex = 0;
+                hs.submitIntent(hs.hostId, { type: 'DISMISS_PEEK' });
+            }""")
+            page.wait_for_timeout(200)
+            c6 = page.evaluate("() => { const d = document.documentElement; const s = document.querySelector('.play-shell'); return { docOk: d.scrollHeight <= d.clientHeight + 1, shellOk: s ? s.scrollHeight <= s.clientHeight + 1 : false, sizes: [d.scrollHeight, d.clientHeight] }; }")
+            print("COMPACT_390x715:", {"c12": c12, "c6": c6})
+            assert c12["docOk"] and c12["shellOk"], f"Compact 12p overflow: {c12}"
+            assert c6["docOk"] and c6["shellOk"], f"Compact 6p overflow: {c6}"
             ctx.close()
 
             # 2. PC Desktop (1280x800) + full-height column fill check
@@ -368,7 +485,7 @@ def main():
             bubble_check = host_page.evaluate("""() => {
                 const resBar = document.querySelector('.resources-bar');
                 const resRect = resBar ? resBar.getBoundingClientRect() : null;
-                const bubbles = [...document.querySelectorAll('.speech-bubble')];
+                const bubbles = [...document.querySelectorAll('.speech-bubble.is-speaking')];
                 const violations = [];
                 for (const b of bubbles) {
                     const tile = b.closest('.player-tile');
