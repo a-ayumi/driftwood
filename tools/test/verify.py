@@ -44,10 +44,27 @@ def main():
             assert sim_base["stalledGames"] == 0, f"Stalled base games: {sim_base['stalledGames']}"
             assert sim_exp["stalledGames"] == 0, f"Stalled exp games: {sim_exp['stalledGames']}"
 
-            # Screenshot 1: Mobile Title
+            # Screenshot 1: Mobile Title + non-overlap & zero-scroll check
+            title_check = page.evaluate("""() => {
+                const doc = document.documentElement;
+                const svg = document.querySelector('.avatar-btn .avatar-svg');
+                const hint = document.querySelector('.avatar-tap-hint');
+                const svgRect = svg ? svg.getBoundingClientRect() : null;
+                const hintRect = hint ? hint.getBoundingClientRect() : null;
+                return {
+                    docOk: doc.scrollHeight <= doc.clientHeight + 1,
+                    docSizes: [doc.scrollHeight, doc.clientHeight],
+                    avatarNoOverlap: Boolean(svgRect && hintRect && hintRect.top >= svgRect.bottom - 1),
+                    svgBottom: svgRect ? svgRect.bottom : null,
+                    hintTop: hintRect ? hintRect.top : null,
+                };
+            }""")
+            print("TITLE_CHECK:", title_check)
+            assert title_check["docOk"], f"Title scroll overflow: {title_check}"
+            assert title_check["avatarNoOverlap"], f"Avatar hint overlaps SVG: {title_check}"
             page.screenshot(path=os.path.join(SHOTS, "mobile_title.png"))
 
-            # Screenshot 2: Mobile Online Lobby with QR
+            # Screenshot 2: Mobile Online Lobby with QR + zero-scroll check
             page.get_by_text("同一ブラウザテスト").click()
             page.wait_for_timeout(350)
             page.get_by_text("+CPU").click()
@@ -55,6 +72,9 @@ def main():
             page.wait_for_timeout(350)
             qr_present = page.evaluate("() => { const c = document.querySelector('.qr-box canvas'); return Boolean(c && c.width > 0); }")
             assert qr_present, "QR canvas did not render!"
+            lobby_check = page.evaluate("() => { const doc = document.documentElement; return { docOk: doc.scrollHeight <= doc.clientHeight + 1, sizes: [doc.scrollHeight, doc.clientHeight] }; }")
+            print("LOBBY_CHECK:", lobby_check)
+            assert lobby_check["docOk"], f"Lobby overflow: {lobby_check}"
             page.screenshot(path=os.path.join(SHOTS, "mobile_lobby_qr.png"))
 
             # Start Quick Solo 6-player (with expansion characters enabled to test visual richness)
@@ -75,11 +95,19 @@ def main():
             page.wait_for_timeout(350)
             page.screenshot(path=os.path.join(SHOTS, "mobile_day.png"))
 
-            # Verify zero vertical overflow & sharp 0px corners on 6-player mobile play
+            # Verify zero vertical overflow, sharp 0px corners, zero hand/chat gap, and unclipped 2-col hand cards
             layout_check = page.evaluate("""() => {
                 const doc = document.documentElement;
                 const shell = document.querySelector('.play-shell');
                 const body = document.querySelector('.play-body');
+                const hand = document.querySelector('.hand-section');
+                const chat = document.querySelector('.chat-bar');
+                const handRect = hand ? hand.getBoundingClientRect() : null;
+                const chatRect = chat ? chat.getBoundingClientRect() : null;
+                const handCards = [...document.querySelectorAll('.hand-item')];
+                const clippedCards = handCards
+                    .map(c => c.getBoundingClientRect())
+                    .filter(r => r.left < 0 || r.right > 390);
                 const els = [
                     ...document.querySelectorAll('button, .player-tile, .hand-item, .res-cell, .section-block')
                 ].slice(0, 20);
@@ -93,12 +121,17 @@ def main():
                     docSizes: [doc.scrollHeight, doc.clientHeight],
                     shellSizes: shell ? [shell.scrollHeight, shell.clientHeight] : null,
                     bodySizes: body ? [body.scrollHeight, body.clientHeight] : null,
+                    handChatGap: (handRect && chatRect) ? Math.abs(chatRect.top - handRect.bottom) : null,
+                    handCardCount: handCards.length,
+                    clippedCardCount: clippedCards.length,
                     nonZeroRadii,
                 };
             }""")
             print("MOBILE_6P_LAYOUT:", layout_check)
             assert layout_check["docOk"] and layout_check["shellOk"] and layout_check["bodyOk"], f"Mobile 6p overflow: {layout_check}"
             assert not layout_check["nonZeroRadii"], f"Rounded borders found: {layout_check['nonZeroRadii']}"
+            assert layout_check["handChatGap"] is not None and layout_check["handChatGap"] <= 2, f"Gap between hand and chat: {layout_check}"
+            assert layout_check["handCardCount"] >= 4 and layout_check["clippedCardCount"] == 0, f"Hand cards clipped horizontally: {layout_check}"
 
             # Tap-to-reveal resource breakdown modal
             page.locator(".res-cell").first.click()
@@ -121,14 +154,28 @@ def main():
             ball_draw = page.evaluate("() => window.__driftwood.state().lastBallDraw")
             assert ball_draw is not None, "Wood action did not record ball draw!"
 
-            # Screenshot 5: Voting crisis with storm weather
+            # Screenshot 5: Voting crisis with storm weather (ensure player 0 is not sick so vote buttons appear)
             page.evaluate("""() => {
+                const eng = window.__driftwood.engine;
+                eng.state.players[0].sick = false;
                 window.__driftwood.setWeather(2, true);
                 window.__driftwood.forceShortage('water', 2, 4);
-                window.__driftwood.engine.applyIntent(window.__driftwood.engine.state.players[0].id, { type: 'CONFIRM_SHORTAGE_PREP' });
-                window.__driftwood.app.hostSession.submitIntent(window.__driftwood.engine.state.players[0].id, { type: 'DISMISS_PEEK' });
+                eng.applyIntent(eng.state.players[0].id, { type: 'CONFIRM_SHORTAGE_PREP' });
+                window.__driftwood.app.hostSession.submitIntent(eng.state.players[0].id, { type: 'DISMISS_PEEK' });
             }""")
             page.wait_for_timeout(350)
+            vote_check = page.evaluate("""() => {
+                const shell = document.querySelector('.play-shell');
+                const body = document.querySelector('.play-body');
+                return {
+                    voteBtns: document.querySelectorAll('.vote-grid button').length,
+                    shellOk: shell ? shell.scrollHeight <= shell.clientHeight + 1 : false,
+                    bodyOk: body ? body.scrollHeight <= body.clientHeight + 1 : false,
+                };
+            }""")
+            print("MOBILE_VOTING_6P:", vote_check)
+            assert vote_check["voteBtns"] > 0, f"Voting buttons missing: {vote_check}"
+            assert vote_check["shellOk"] and vote_check["bodyOk"], f"Mobile 6p voting overflow: {vote_check}"
             page.screenshot(path=os.path.join(SHOTS, "mobile_voting.png"))
 
             # Screenshot 6: Result screen
@@ -145,9 +192,20 @@ def main():
                 window.__driftwood.app.hostSession.submitIntent(eng.state.players[0].id, { type: 'DISMISS_PEEK' });
             }""")
             page.wait_for_timeout(350)
+            result_check = page.evaluate("""() => {
+                const shell = document.querySelector('.play-shell');
+                const body = document.querySelector('.play-body');
+                return {
+                    rows: document.querySelectorAll('.result-row').length,
+                    shellOk: shell ? shell.scrollHeight <= shell.clientHeight + 1 : false,
+                    bodyOk: body ? body.scrollHeight <= body.clientHeight + 1 : false,
+                };
+            }""")
+            print("MOBILE_RESULT_6P:", result_check)
+            assert result_check["rows"] == 6 and result_check["shellOk"] and result_check["bodyOk"], f"Result layout invalid: {result_check}"
             page.screenshot(path=os.path.join(SHOTS, "mobile_result.png"))
 
-            # Verify 12-player layout fits cleanly in 390x844 with zero vertical overflow
+            # Verify 12-player ACTION and VOTING fit cleanly in 390x844 with zero vertical overflow + capture mobile_12p.png
             page.evaluate("""() => {
                 window.__driftwood.startQuickSolo(12, {
                     useExpansionCards: true,
@@ -159,14 +217,16 @@ def main():
                 hs.engine.state.leaderIndex = 0;
                 hs.engine.state.currentActorIndex = 0;
                 hs.engine.state.players[0].actionsRemaining = 1;
+                hs.engine.state.players[0].sick = false;
                 hs.submitIntent(hs.hostId, { type: 'DISMISS_PEEK' });
             }""")
-            page.wait_for_timeout(300)
+            page.wait_for_timeout(350)
             layout_12p = page.evaluate("""() => {
                 const shell = document.querySelector('.play-shell');
                 const body = document.querySelector('.play-body');
                 const grid = document.querySelector('.players-grid');
                 return {
+                    isManyShell: shell ? shell.classList.contains('is-many') : false,
                     hasManyClass: grid ? grid.classList.contains('many-players') : false,
                     shellOk: shell ? shell.scrollHeight <= shell.clientHeight + 1 : false,
                     bodyOk: body ? body.scrollHeight <= body.clientHeight + 1 : false,
@@ -174,11 +234,33 @@ def main():
                     bodySizes: body ? [body.scrollHeight, body.clientHeight] : null,
                 };
             }""")
-            print("MOBILE_12P_LAYOUT:", layout_12p)
-            assert layout_12p["hasManyClass"] and layout_12p["shellOk"] and layout_12p["bodyOk"], f"Mobile 12p overflow: {layout_12p}"
+            print("MOBILE_12P_ACTION:", layout_12p)
+            assert layout_12p["isManyShell"] and layout_12p["hasManyClass"] and layout_12p["shellOk"] and layout_12p["bodyOk"], f"Mobile 12p action overflow: {layout_12p}"
+            page.screenshot(path=os.path.join(SHOTS, "mobile_12p.png"))
+
+            # Verify 12-player VOTING also has zero vertical overflow
+            page.evaluate("""() => {
+                const eng = window.__driftwood.engine;
+                eng.state.players[0].sick = false;
+                window.__driftwood.forceShortage('water', 3, 6);
+                eng.applyIntent(eng.state.players[0].id, { type: 'CONFIRM_SHORTAGE_PREP' });
+                window.__driftwood.app.hostSession.submitIntent(eng.state.players[0].id, { type: 'DISMISS_PEEK' });
+            }""")
+            page.wait_for_timeout(300)
+            vote_12p = page.evaluate("""() => {
+                const shell = document.querySelector('.play-shell');
+                const body = document.querySelector('.play-body');
+                return {
+                    voteBtns: document.querySelectorAll('.vote-grid button').length,
+                    shellOk: shell ? shell.scrollHeight <= shell.clientHeight + 1 : false,
+                    bodyOk: body ? body.scrollHeight <= body.clientHeight + 1 : false,
+                };
+            }""")
+            print("MOBILE_12P_VOTING:", vote_12p)
+            assert vote_12p["voteBtns"] > 0 and vote_12p["shellOk"] and vote_12p["bodyOk"], f"Mobile 12p voting overflow: {vote_12p}"
             ctx.close()
 
-            # 2. PC Desktop (1280x800)
+            # 2. PC Desktop (1280x800) + full-height column fill check
             pc_ctx = browser.new_context(viewport={"width": 1280, "height": 800})
             pc_page = pc_ctx.new_page()
             pc_page.on("pageerror", lambda e: errors.append(f"pc pageerror: {e}"))
@@ -199,6 +281,28 @@ def main():
                 hs.submitIntent(hs.hostId, { type: 'DISMISS_PEEK' });
             }""")
             pc_page.wait_for_timeout(450)
+            pc_check = pc_page.evaluate("""() => {
+                const shell = document.querySelector('.play-shell');
+                const colBoard = document.querySelector('.col-board');
+                const colControls = document.querySelector('.col-controls');
+                const grid = document.querySelector('.players-grid');
+                const hand = document.querySelector('.hand-section');
+                const chat = document.querySelector('.chat-bar');
+                const gridRect = grid ? grid.getBoundingClientRect() : null;
+                const handRect = hand ? hand.getBoundingClientRect() : null;
+                const chatRect = chat ? chat.getBoundingClientRect() : null;
+                return {
+                    shellOk: shell ? shell.scrollHeight <= shell.clientHeight + 1 : false,
+                    boardOk: colBoard ? colBoard.scrollHeight <= colBoard.clientHeight + 1 : false,
+                    controlsOk: colControls ? colControls.scrollHeight <= colControls.clientHeight + 1 : false,
+                    boardBottomGap: gridRect ? (800 - gridRect.bottom) : null,
+                    handChatGap: (handRect && chatRect) ? Math.abs(chatRect.top - handRect.bottom) : null,
+                };
+            }""")
+            print("PC_LAYOUT:", pc_check)
+            assert pc_check["shellOk"] and pc_check["boardOk"] and pc_check["controlsOk"], f"PC overflow: {pc_check}"
+            assert pc_check["boardBottomGap"] is not None and pc_check["boardBottomGap"] <= 4, f"PC left column empty bottom space: {pc_check}"
+            assert pc_check["handChatGap"] is not None and pc_check["handChatGap"] <= 2, f"PC hand/chat gap: {pc_check}"
             pc_page.screenshot(path=os.path.join(SHOTS, "pc_play.png"))
             pc_ctx.close()
 
@@ -254,12 +358,30 @@ def main():
             assert privacy["deckAllHidden"], "Wreckage deck contents leaked!"
             assert privacy["weatherAllHidden"], "Weather deck contents leaked!"
 
-            # Chat sync test
+            # Chat sync test + strict non-overlapping speech-bubble geometry check
             host_page.locator(".chat-input-row input").fill("みんなで生き残ろう！")
             host_page.get_by_role("button", name="送信").click()
             guest_page.wait_for_timeout(350)
             guest_chat = guest_page.locator(".chat-latest-line").inner_text()
             assert "みんなで生き残ろう！" in guest_chat, f"Chat did not sync to guest: {guest_chat}"
+
+            bubble_check = host_page.evaluate("""() => {
+                const resBar = document.querySelector('.resources-bar');
+                const resRect = resBar ? resBar.getBoundingClientRect() : null;
+                const bubbles = [...document.querySelectorAll('.speech-bubble')];
+                const violations = [];
+                for (const b of bubbles) {
+                    const tile = b.closest('.player-tile');
+                    const br = b.getBoundingClientRect();
+                    const tr = tile ? tile.getBoundingClientRect() : null;
+                    if (resRect && br.top < resRect.bottom - 1) violations.push({ msg: 'above_res_bar', br, resBottom: resRect.bottom });
+                    if (tr && (br.top < tr.top - 1 || br.bottom > tr.bottom + 1)) violations.push({ msg: 'outside_tile', br, tr });
+                }
+                return { bubbleCount: bubbles.length, violations };
+            }""")
+            print("SPEECH_BUBBLE_CHECK:", bubble_check)
+            assert bubble_check["bubbleCount"] >= 1, "No speech bubble rendered after chat!"
+            assert not bubble_check["violations"], f"Speech bubble overlap violation: {bubble_check['violations']}"
 
             host_page.screenshot(path=os.path.join(SHOTS, "mobile_online_host.png"))
             guest_page.screenshot(path=os.path.join(SHOTS, "mobile_online_guest.png"))

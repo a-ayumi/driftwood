@@ -72,8 +72,10 @@ export class IslandCanvas {
   public draw(): void {
     const rect = this.canvas.getBoundingClientRect()
     const w = Math.max(280, Math.round(rect.width || this.canvas.width || 360))
-    const h = Math.max(104, Math.round(rect.height || this.canvas.height || 120))
+    const h = Math.max(64, Math.round(rect.height || this.canvas.height || 120))
     const dpr = Math.min(2, window.devicePixelRatio || 1)
+    const scale = Math.max(0.62, Math.min(2.0, h / 115))
+    const itemScale = Math.min(1.35, scale)
 
     if (this.canvas.width !== Math.round(w * dpr) || this.canvas.height !== Math.round(h * dpr)) {
       this.canvas.width = Math.round(w * dpr)
@@ -122,19 +124,19 @@ export class IslandCanvas {
     } else if (!isHurricane && !inCrisis && rain === 0) {
       ctx.fillStyle = '#fde047'
       ctx.beginPath()
-      ctx.arc(w * 0.84, h * 0.24, 15, 0, Math.PI * 2)
+      ctx.arc(w * 0.84, h * 0.24, 14 * scale, 0, Math.PI * 2)
       ctx.fill()
       ctx.fillStyle = 'rgba(253, 224, 71, 0.25)'
       ctx.beginPath()
-      ctx.arc(w * 0.84, h * 0.24, 23, 0, Math.PI * 2)
+      ctx.arc(w * 0.84, h * 0.24, 21 * scale, 0, Math.PI * 2)
       ctx.fill()
     }
 
     // Clouds
     const cloudColor = isHurricane ? '#312e81' : rain >= 2 ? '#475569' : 'rgba(255,255,255,0.85)'
     const drift = this.quality === 'high' ? (this.t * 8) % (w + 120) : 40
-    this.drawCloud(ctx, ((drift + 20) % (w + 100)) - 50, h * 0.2, 1.0, cloudColor)
-    this.drawCloud(ctx, ((drift * 0.7 + w * 0.55) % (w + 100)) - 50, h * 0.14, 0.8, cloudColor)
+    this.drawCloud(ctx, ((drift + 20) % (w + 100)) - 50, h * 0.2, 1.0 * scale, cloudColor)
+    this.drawCloud(ctx, ((drift * 0.7 + w * 0.55) % (w + 100)) - 50, h * 0.14, 0.8 * scale, cloudColor)
 
     // 2. Ocean
     const seaY = h * 0.64
@@ -146,12 +148,12 @@ export class IslandCanvas {
 
     // Waves
     ctx.strokeStyle = 'rgba(255,255,255,0.35)'
-    ctx.lineWidth = 1.6
+    ctx.lineWidth = Math.max(1.1, 1.6 * itemScale)
     for (let row = 0; row < 2; row++) {
       ctx.beginPath()
-      const baseY = seaY + 10 + row * 14
+      const baseY = seaY + Math.max(6, (h - seaY) * (0.28 + row * 0.38))
       for (let x = 0; x <= w; x += 14) {
-        const y = baseY + Math.sin(x * 0.05 + this.t * (isHurricane ? 5 : 2) + row) * (isHurricane ? 3 : 1.5)
+        const y = baseY + Math.sin(x * 0.05 + this.t * (isHurricane ? 5 : 2) + row) * (isHurricane ? 2.5 : 1.3)
         if (x === 0) ctx.moveTo(x, y)
         else ctx.lineTo(x, y)
       }
@@ -159,11 +161,12 @@ export class IslandCanvas {
     }
 
     // 3. Desert Island Beach (Left-Center)
+    const rise = Math.min(h * 0.24, 26 * scale)
     ctx.fillStyle = '#f59e0b'
     ctx.beginPath()
     ctx.moveTo(0, h)
     ctx.lineTo(0, seaY - 2)
-    ctx.quadraticCurveTo(w * 0.32, seaY - 26, w * 0.56, seaY + 6)
+    ctx.quadraticCurveTo(w * 0.32, seaY - rise, w * 0.56, seaY + 6)
     ctx.lineTo(w * 0.56, h)
     ctx.closePath()
     ctx.fill()
@@ -172,47 +175,62 @@ export class IslandCanvas {
     ctx.fillStyle = '#fcd34d'
     ctx.beginPath()
     ctx.moveTo(0, seaY + 4)
-    ctx.quadraticCurveTo(w * 0.3, seaY - 22, w * 0.51, seaY + 5)
-    ctx.quadraticCurveTo(w * 0.28, seaY - 8, 0, seaY + 12)
+    ctx.quadraticCurveTo(w * 0.3, seaY - rise * 0.85, w * 0.51, seaY + 5)
+    ctx.quadraticCurveTo(w * 0.28, seaY - rise * 0.3, 0, seaY + Math.min(12, rise * 0.45))
     ctx.closePath()
     ctx.fill()
 
-    // Palm Trees
-    const sway = this.quality === 'high' ? Math.sin(this.t * (isHurricane ? 6 : 1.6)) * (isHurricane ? 6 : 2) : 0
-    this.drawPalm(ctx, w * 0.16, seaY - 12, 34, -4 + sway)
-    this.drawPalm(ctx, w * 0.27, seaY - 16, 40, 5 + sway * 1.1)
+    // Palm Trees (clamped inside top edge so fronds never clip)
+    const sway = this.quality === 'high' ? Math.sin(this.t * (isHurricane ? 6 : 1.6)) * (isHurricane ? 5 * scale : 2 * scale) : 0
+    const frondSafeMargin = Math.max(10, 12 * itemScale)
+    const palmBase1 = seaY - rise * 0.46
+    const palmBase2 = seaY - rise * 0.62
+    const palmH1 = Math.max(20, Math.min(palmBase1 - frondSafeMargin, 34 * scale))
+    const palmH2 = Math.max(24, Math.min(palmBase2 - frondSafeMargin, 40 * scale))
+    this.drawPalm(ctx, w * 0.16, palmBase1, palmH1, -4 * itemScale + sway, itemScale)
+    this.drawPalm(ctx, w * 0.27, palmBase2, palmH2, 5 * itemScale + sway * 1.1, itemScale)
 
     // Campfire on beach
     const fireX = w * 0.36
-    const fireY = seaY - 6
+    const fireY = seaY - Math.max(4, rise * 0.23)
     ctx.fillStyle = '#78350f'
-    ctx.fillRect(fireX - 6, fireY, 12, 3)
-    const flicker = this.quality === 'high' ? Math.sin(this.t * 14) * 1.5 : 0
+    ctx.fillRect(fireX - 6 * itemScale, fireY, 12 * itemScale, 3 * itemScale)
+    const flicker = this.quality === 'high' ? Math.sin(this.t * 14) * 1.5 * itemScale : 0
     ctx.fillStyle = '#f97316'
     ctx.beginPath()
-    ctx.moveTo(fireX - 4, fireY)
-    ctx.lineTo(fireX, fireY - 10 + flicker)
-    ctx.lineTo(fireX + 4, fireY)
+    ctx.moveTo(fireX - 4 * itemScale, fireY)
+    ctx.lineTo(fireX, fireY - 10 * itemScale + flicker)
+    ctx.lineTo(fireX + 4 * itemScale, fireY)
     ctx.fill()
     ctx.fillStyle = '#fde047'
     ctx.beginPath()
-    ctx.moveTo(fireX - 2, fireY)
-    ctx.lineTo(fireX, fireY - 6 + flicker * 0.6)
-    ctx.lineTo(fireX + 2, fireY)
+    ctx.moveTo(fireX - 2 * itemScale, fireY)
+    ctx.lineTo(fireX, fireY - 6 * itemScale + flicker * 0.6)
+    ctx.lineTo(fireX + 2 * itemScale, fireY)
     ctx.fill()
 
     // 4. Stacked wood logs & Built Rafts on the water (Right Side)
     const wood = s?.wood ?? 0
+    const logW = 6 * itemScale
+    const logH = 4 * itemScale
+    const logGapX = 8 * itemScale
+    const logGapY = 5 * itemScale
     for (let i = 0; i < wood; i++) {
       ctx.fillStyle = '#92400e'
-      ctx.fillRect(w * 0.43 + (i % 3) * 8, seaY - 2 - Math.floor(i / 3) * 5, 6, 4)
+      ctx.fillRect(w * 0.43 + (i % 3) * logGapX, seaY - 2 - Math.floor(i / 3) * logGapY, logW, logH)
     }
 
     const rafts = Math.min(10, s?.rafts ?? 0)
+    const raftCols = 4
+    const raftStepX = Math.min(38 * itemScale, (w * 0.38) / raftCols)
+    const oceanSpan = Math.max(12, h - (seaY + 10) - 8 * itemScale)
+    const raftRows = Math.max(1, Math.ceil(rafts / raftCols))
+    const rowStepY = Math.min(16 * itemScale, oceanSpan / Math.max(1, raftRows))
     for (let r = 0; r < rafts; r++) {
-      const rx = w * 0.59 + (r % 4) * 34
-      const ry = seaY + 10 + Math.floor(r / 4) * 16 + (this.quality === 'high' ? Math.sin(this.t * 2.5 + r) * 1.5 : 0)
-      this.drawMiniRaft(ctx, rx, ry)
+      const rx = w * 0.59 + (r % raftCols) * raftStepX
+      const rawY = seaY + 8 + Math.floor(r / raftCols) * rowStepY + (this.quality === 'high' ? Math.sin(this.t * 2.5 + r) * 1.4 : 0)
+      const ry = Math.max(seaY + 8, Math.min(h - 10 * itemScale, rawY))
+      this.drawMiniRaft(ctx, rx, ry, itemScale)
     }
 
     // 5. Rain streaks (High quality or heavy rain)
@@ -243,11 +261,11 @@ export class IslandCanvas {
     ctx.fill()
   }
 
-  private drawPalm(ctx: CanvasRenderingContext2D, x: number, y: number, height: number, lean: number): void {
+  private drawPalm(ctx: CanvasRenderingContext2D, x: number, y: number, height: number, lean: number, scale: number): void {
     const topX = x + lean
     const topY = y - height
     ctx.strokeStyle = '#78350f'
-    ctx.lineWidth = 4
+    ctx.lineWidth = 3.6 * scale
     ctx.lineCap = 'round'
     ctx.beginPath()
     ctx.moveTo(x, y)
@@ -261,30 +279,30 @@ export class IslandCanvas {
       ctx.translate(topX, topY)
       ctx.rotate(a)
       ctx.beginPath()
-      ctx.ellipse(9, 0, 11, 3.2, 0, 0, Math.PI * 2)
+      ctx.ellipse(8.5 * scale, 0, 10.5 * scale, 3 * scale, 0, 0, Math.PI * 2)
       ctx.fill()
       ctx.restore()
     }
   }
 
-  private drawMiniRaft(ctx: CanvasRenderingContext2D, x: number, y: number): void {
+  private drawMiniRaft(ctx: CanvasRenderingContext2D, x: number, y: number, scale: number): void {
     ctx.fillStyle = '#78350f'
-    ctx.fillRect(x, y, 26, 8)
+    ctx.fillRect(x, y, 26 * scale, 8 * scale)
     ctx.fillStyle = '#b45309'
     for (let i = 0; i < 4; i++) {
-      ctx.fillRect(x + 1 + i * 6, y + 1, 5, 6)
+      ctx.fillRect(x + (1 + i * 6) * scale, y + 1 * scale, 5 * scale, 6 * scale)
     }
     ctx.strokeStyle = '#fef3c7'
-    ctx.lineWidth = 1.3
+    ctx.lineWidth = Math.max(1.0, 1.3 * scale)
     ctx.beginPath()
-    ctx.moveTo(x + 13, y + 1)
-    ctx.lineTo(x + 13, y - 10)
+    ctx.moveTo(x + 13 * scale, y + 1 * scale)
+    ctx.lineTo(x + 13 * scale, y - 10 * scale)
     ctx.stroke()
     ctx.fillStyle = '#fffbeb'
     ctx.beginPath()
-    ctx.moveTo(x + 13, y - 10)
-    ctx.lineTo(x + 23, y - 4)
-    ctx.lineTo(x + 13, y - 2)
+    ctx.moveTo(x + 13 * scale, y - 10 * scale)
+    ctx.lineTo(x + 23 * scale, y - 4 * scale)
+    ctx.lineTo(x + 13 * scale, y - 2 * scale)
     ctx.closePath()
     ctx.fill()
   }

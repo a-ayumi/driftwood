@@ -330,14 +330,16 @@ export class DriftwoodApp {
   private renderTitle(parent: HTMLElement): void {
     const wrap = el('div', 'title-screen')
 
+    // Flat Header (No overlay text on island art)
+    const header = el('div', 'title-header')
+    header.appendChild(el('h1', 'hero-logo', 'DRIFTWOOD'))
+    header.appendChild(el('span', 'hero-sub', '嵐の前の漂流記'))
+    wrap.appendChild(header)
+
     // Hero Canvas
     const canvasWrap = el('div', 'hero-canvas-wrap')
     const canvas = el('canvas', 'hero-canvas')
     canvasWrap.appendChild(canvas)
-    const overlay = el('div', 'hero-title-overlay')
-    overlay.appendChild(el('h1', 'hero-logo', 'DRIFTWOOD'))
-    overlay.appendChild(el('p', 'hero-sub', '嵐の前の漂流記'))
-    canvasWrap.appendChild(overlay)
     wrap.appendChild(canvasWrap)
 
     // Profile
@@ -527,10 +529,11 @@ export class DriftwoodApp {
       banner.appendChild(qrBox)
 
       wrap.appendChild(banner)
-      QRCode.toCanvas(qrCanvas, inviteUrl, { width: 92, margin: 1 }).catch(() => {})
+      QRCode.toCanvas(qrCanvas, inviteUrl, { width: 108, margin: 1 }).catch(() => {})
     }
 
-    // Players
+    // Players Roster (expands to fill vertical space cleanly with 12 seat slots)
+    const rosterBox = el('div', 'lobby-roster-box')
     const pHeadSec = el('div', 'section-block')
     const pHead = el('div', 'phase-head')
     pHead.appendChild(el('div', 'phase-title', `参加メンバー (${s.players.length}/12人)`))
@@ -550,7 +553,7 @@ export class DriftwoodApp {
       pHead.appendChild(addBtns)
     }
     pHeadSec.appendChild(pHead)
-    wrap.appendChild(pHeadSec)
+    rosterBox.appendChild(pHeadSec)
 
     const pGrid = el('div', 'lobby-players-grid')
     for (const p of s.players) {
@@ -567,7 +570,13 @@ export class DriftwoodApp {
       }
       pGrid.appendChild(chip)
     }
-    wrap.appendChild(pGrid)
+    for (let i = s.players.length; i < 12; i++) {
+      const emptyChip = el('div', 'lobby-player-chip is-empty')
+      emptyChip.appendChild(el('span', '', `#${i + 1} 空き`))
+      pGrid.appendChild(emptyChip)
+    }
+    rosterBox.appendChild(pGrid)
+    wrap.appendChild(rosterBox)
 
     if (isHost && s.mode === 'pass_and_play') {
       const addRow = el('div', 'section-block row-flex')
@@ -653,7 +662,9 @@ export class DriftwoodApp {
     if (!s) return
 
     const me = s.players.find((p) => p.id === (s.viewerId ?? this.localHumanId))
-    const shell = el('div', 'play-shell')
+    const living = s.players.filter((p) => p.alive)
+    const leader = s.players[s.leaderIndex]
+    const shell = el('div', s.players.length > 6 ? 'play-shell is-many' : 'play-shell')
 
     // Pass & Play Privacy Shield
     if (s.mode === 'pass_and_play' && s.phase !== 'GAME_OVER') {
@@ -685,6 +696,7 @@ export class DriftwoodApp {
         : `${s.currentWeather.rain === 0 ? '☀️' : '🌧️'}雨${Math.min(3, s.currentWeather.rain + s.roundMods.rainBonusFromDance)}`
       tLeft.appendChild(el('span', `tag ${s.currentWeather.isHurricane ? 'tag-danger' : s.currentWeather.rain === 0 ? 'tag-warn' : ''}`, wTxt))
     }
+    tLeft.appendChild(el('span', 'tag', `👥${living.length}/${s.players.length}`))
     if (me) {
       tLeft.appendChild(el('span', 'tag tag-me', `👤${me.name}`))
     }
@@ -729,17 +741,10 @@ export class DriftwoodApp {
     const colBoard = el('div', 'col-board')
     const colControls = el('div', 'col-controls')
 
-    // Island Canvas
+    // Island Canvas (clean art without overlay text)
     const canvasBox = el('div', 'island-canvas-box')
     const canvas = el('canvas', 'island-canvas')
     canvasBox.appendChild(canvas)
-
-    const hudOverlay = el('div', 'island-hud-overlay')
-    const leader = s.players[s.leaderIndex]
-    if (leader) hudOverlay.appendChild(el('span', 'tag', `👑${leader.name}`))
-    const living = s.players.filter((p) => p.alive)
-    hudOverlay.appendChild(el('span', 'tag', `${living.length}/${s.players.length}人`))
-    canvasBox.appendChild(hudOverlay)
     colBoard.appendChild(canvasBox)
 
     // Resources Bar (Clickable for detailed rules/breakdown)
@@ -813,16 +818,13 @@ export class DriftwoodApp {
         this.render()
       })
 
-      if (p.speechBubble && p.speechUntil > now) {
-        tile.appendChild(el('div', 'speech-bubble', p.speechBubble))
-      }
-
       const topRow = el('div', 'player-top')
       const mood = !p.alive ? 'dead' : p.sick ? 'sick' : isAccused ? 'worried' : 'normal'
       topRow.appendChild(createAvatarSvg(p.avatarId, mood))
 
       const nameCol = el('div')
       nameCol.style.minWidth = '0'
+      nameCol.style.flex = '1'
       nameCol.appendChild(el('div', 'player-name', `${leader?.id === p.id ? '👑' : ''}${p.name}`))
 
       const badges = el('div', 'player-badges')
@@ -841,7 +843,11 @@ export class DriftwoodApp {
 
       if (p.characterId) {
         const ch = CHAR_BY_ID[p.characterId]
-        if (ch) tile.appendChild(el('div', 'res-sub', `${ch.icon}${ch.name}`))
+        if (ch) tile.appendChild(el('div', 'player-char', `${ch.icon}${ch.name}`))
+      }
+
+      if (p.speechBubble && p.speechUntil > now) {
+        tile.appendChild(el('div', 'speech-bubble', p.speechBubble))
       }
 
       pGrid.appendChild(tile)
@@ -1132,6 +1138,16 @@ export class DriftwoodApp {
       )
       box.appendChild(el('div', 'muted-note', go.reason))
 
+      const rGrid = el('div', `result-grid ${s.players.length > 6 ? 'many-results' : ''}`)
+      for (const p of s.players) {
+        const survived = go.survivorIds.includes(p.id)
+        const rRow = el('div', `result-row ${survived ? 'is-survivor' : ''}`)
+        rRow.appendChild(el('span', 'player-name', `${survived ? '⛵' : '💀'} ${p.name}`))
+        rRow.appendChild(el('span', 'res-sub', `+${go.scores[p.id] ?? 0}pt`))
+        rGrid.appendChild(rRow)
+      }
+      box.appendChild(rGrid)
+
       const btns = el('div', 'row-flex')
       if (this.hostSession) {
         btns.appendChild(btn('🔄 もう1戦', 'btn-primary btn-flex', () => this.dispatchIntent({ type: 'RESTART_MATCH' })))
@@ -1158,9 +1174,9 @@ export class DriftwoodApp {
     head.appendChild(el('span', 'res-sub', 'タップで使用・譲渡'))
     box.appendChild(head)
 
-    const scroll = el('div', 'hand-scroll')
+    const grid = el('div', 'hand-grid')
     if (me.hand.length === 0) {
-      scroll.appendChild(el('div', 'res-sub', '手札なし'))
+      grid.appendChild(el('div', 'res-sub', '手札なし'))
     } else {
       for (const c of me.hand) {
         const def = CARD_BY_ID[c.cardId]
@@ -1174,10 +1190,10 @@ export class DriftwoodApp {
           sound.play('click')
           this.render()
         })
-        scroll.appendChild(tile)
+        grid.appendChild(tile)
       }
     }
-    box.appendChild(scroll)
+    box.appendChild(grid)
     parent.appendChild(box)
   }
 
