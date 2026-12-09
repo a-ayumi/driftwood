@@ -20,14 +20,14 @@ export function createAvatarSvg(
   const cfg = AVATARS[Math.abs(avatarId) % AVATARS.length]!
   const svg = el('svg', { viewBox: '0 0 64 64', class: 'avatar-svg', 'aria-hidden': 'true' })
 
-  // Backdrop circle
+  // Flat square backdrop
   const bg = mood === 'dead' ? '#334155' : mood === 'sick' ? '#581c87' : '#e0f2fe'
-  svg.appendChild(el('circle', { cx: 32, cy: 32, r: 30, fill: bg, stroke: '#1e293b', 'stroke-width': 2.5 }))
+  svg.appendChild(el('rect', { x: 0, y: 0, width: 64, height: 64, fill: bg }))
 
   // Shoulders / Outfit
   svg.appendChild(
     el('path', {
-      d: 'M12 58 C14 44, 50 44, 52 58 Z',
+      d: 'M10 64 C12 45, 52 45, 54 64 Z',
       fill: mood === 'dead' ? '#64748b' : cfg.outfit,
       stroke: '#1e293b',
       'stroke-width': 2,

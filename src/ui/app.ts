@@ -55,12 +55,19 @@ export class DriftwoodApp {
   private islandCanvas: IslandCanvas | null = null
   private quality: 'high' | 'low' = 'high'
   private woodExtraBalls = 1
+
+  // Tap-to-reveal modal states
   private selectedCardUid: string | null = null
   private inspectPlayerId: string | null = null
+  private showWoodModal = false
+  private showResourceModal = false
+  private showPhraseModal = false
+  private showChatHistoryModal = false
+  private infoModal: { title: string; lines: string[] } | null = null
   private showLogsModal = false
   private showGuideModal = false
   private guideTab: 'rules' | 'cards' | 'chars' | 'events' = 'rules'
-  private showPhrasePicker = false
+
   private chatInputVal = ''
   private revealedPassPlayerId: string | null = null
   private toastText: string | null = null
@@ -90,7 +97,7 @@ export class DriftwoodApp {
     this.toastTimer = window.setTimeout(() => {
       this.toastText = null
       this.render()
-    }, 3200)
+    }, 3000)
     this.render()
   }
 
@@ -109,6 +116,11 @@ export class DriftwoodApp {
     this.revealedPassPlayerId = null
     this.selectedCardUid = null
     this.inspectPlayerId = null
+    this.showWoodModal = false
+    this.showResourceModal = false
+    this.showPhraseModal = false
+    this.showChatHistoryModal = false
+    this.infoModal = null
   }
 
   public async startQuickSolo(totalPlayers = 6, opts?: Partial<GameOptions>): Promise<void> {
@@ -293,7 +305,6 @@ export class DriftwoodApp {
     this.islandCanvas?.stop()
     this.islandCanvas = null
 
-    const scrollTop = this.root.querySelector('.play-body')?.scrollTop ?? 0
     this.root.replaceChildren()
     const wrapper = el('div', 'app-root')
 
@@ -305,6 +316,7 @@ export class DriftwoodApp {
       this.renderPlay(wrapper)
     }
 
+    if (this.infoModal) this.renderInfoModal(wrapper, this.infoModal)
     if (this.showGuideModal) this.renderGuideModal(wrapper)
     if (this.showLogsModal && this.viewState) this.renderLogsModal(wrapper, this.viewState)
     if (this.toastText) {
@@ -312,28 +324,23 @@ export class DriftwoodApp {
     }
 
     this.root.appendChild(wrapper)
-
-    const body = wrapper.querySelector('.play-body')
-    if (body && scrollTop > 0) body.scrollTop = scrollTop
   }
 
   // ===== TITLE SCREEN =====
   private renderTitle(parent: HTMLElement): void {
     const wrap = el('div', 'title-screen')
 
-    // Hero card with live island canvas
-    const hero = el('div', 'card-box hero-card')
+    // Hero Canvas
     const canvasWrap = el('div', 'hero-canvas-wrap')
     const canvas = el('canvas', 'hero-canvas')
     canvasWrap.appendChild(canvas)
-
     const overlay = el('div', 'hero-title-overlay')
     overlay.appendChild(el('h1', 'hero-logo', 'DRIFTWOOD'))
-    overlay.appendChild(el('p', 'hero-sub', '嵐の前の漂流記 — ニセ協力サバイバル'))
+    overlay.appendChild(el('p', 'hero-sub', '嵐の前の漂流記'))
     canvasWrap.appendChild(overlay)
-    hero.appendChild(canvasWrap)
+    wrap.appendChild(canvasWrap)
 
-    // Profile row
+    // Profile
     const prof = el('div', 'profile-row')
     const avBtn = el('button', 'avatar-btn')
     avBtn.type = 'button'
@@ -355,43 +362,77 @@ export class DriftwoodApp {
       this.myName = nameInput.value
     })
     prof.appendChild(nameInput)
-    hero.appendChild(prof)
-    wrap.appendChild(hero)
+    wrap.appendChild(prof)
 
-    // Mode Buttons
-    const modes = el('div', 'mode-grid')
+    // Compact Mode List (descriptions hidden behind ? tap)
+    const modeList = el('div', 'mode-list')
 
-    const soloCard = el('button', 'btn mode-card btn-primary')
-    soloCard.type = 'button'
-    soloCard.appendChild(el('span', 'mode-icon', '🤖'))
-    const soloTxt = el('div')
-    soloTxt.appendChild(el('div', 'mode-title', 'ソロ / CPUとサバイバル'))
-    soloTxt.appendChild(el('div', 'mode-desc', '個性派CPUたちと協力＆裏切りの心理戦！拡張ON/OFFも自由'))
-    soloCard.appendChild(soloTxt)
-    soloCard.addEventListener('click', () => this.openLobby('solo'))
-    modes.appendChild(soloCard)
+    const addModeRow = (
+      icon: string,
+      title: string,
+      tintClass: string,
+      infoLines: string[],
+      onClick: () => void
+    ) => {
+      const row = el('div', 'mode-row')
+      const mainBtn = el('button', `mode-main-btn ${tintClass}`)
+      mainBtn.type = 'button'
+      mainBtn.appendChild(el('span', 'mode-icon', icon))
+      mainBtn.appendChild(el('span', 'mode-title', title))
+      mainBtn.addEventListener('click', onClick)
+      row.appendChild(mainBtn)
 
-    // Online Mode Card
-    const onlineCard = el('div', 'card-box')
-    const onlineHeader = el('div', 'mode-card')
-    onlineHeader.style.padding = '0'
-    onlineHeader.appendChild(el('span', 'mode-icon', '🌐'))
-    const onTxt = el('div')
-    onTxt.appendChild(el('div', 'mode-title', 'オンライン対戦（各自のスマホで）'))
-    onTxt.appendChild(el('div', 'mode-desc', 'テーブル中央画面なし！各自の手元に島全体＋秘密の手札を表示（不足枠はCPU補充可）'))
-    onlineHeader.appendChild(onTxt)
-    onlineCard.appendChild(onlineHeader)
+      const qBtn = el('button', 'mode-info-btn', '?')
+      qBtn.type = 'button'
+      qBtn.addEventListener('click', () => {
+        this.infoModal = { title: `${icon} ${title}`, lines: infoLines }
+        sound.play('click')
+        this.render()
+      })
+      row.appendChild(qBtn)
+      modeList.appendChild(row)
+    }
 
-    const onlineBtns = el('div', 'join-row')
-    onlineBtns.appendChild(
-      btn('部屋を作る (WebRTC)', 'btn-blue btn-block', () => this.openLobby('online', 'peerjs'))
+    addModeRow(
+      '🤖',
+      'ソロ / CPUとサバイバル',
+      'primary-tint',
+      ['6種類の性格を持つCPUとすぐ遊べます（3〜12人・拡張ON/OFF対応）。'],
+      () => this.openLobby('solo')
     )
-    onlineBtns.appendChild(
-      btn('同一ブラウザテスト', 'btn-sm', () => this.openLobby('online', 'local'))
+    addModeRow(
+      '📱',
+      '1台でパス＆プレイ',
+      'amber-tint',
+      ['1台のスマホを順番に回して遊びます。手番ごとに覗き見防止カバーが出ます。'],
+      () => this.openLobby('pass_and_play')
     )
-    onlineCard.appendChild(onlineBtns)
+    wrap.appendChild(modeList)
 
-    const joinRow = el('div', 'join-row')
+    // Online Section
+    const onSec = el('div', 'online-section')
+    const onHead = el('div', 'phase-head')
+    onHead.appendChild(el('span', 'phase-title', '🌐 オンライン対戦（各自のスマホで）'))
+    onHead.appendChild(
+      btn('?', 'btn-icon', () => {
+        this.infoModal = {
+          title: '🌐 オンライン対戦について',
+          lines: [
+            'テーブル中央の共有画面は不要！各自のスマホに島全体と秘密の手札が表示されます。',
+            '部屋を作ってQRコードや招待URLを共有し、足りない人数は+CPUで補充できます。',
+          ],
+        }
+        this.render()
+      })
+    )
+    onSec.appendChild(onHead)
+
+    const createRow = el('div', 'row-flex')
+    createRow.appendChild(btn('部屋を作る (WebRTC)', 'btn-blue btn-flex', () => this.openLobby('online', 'peerjs')))
+    createRow.appendChild(btn('同一ブラウザテスト', 'btn-sm', () => this.openLobby('online', 'local')))
+    onSec.appendChild(createRow)
+
+    const joinRow = el('div', 'row-flex')
     const codeInput = el('input', 'text-input')
     codeInput.type = 'text'
     codeInput.maxLength = 8
@@ -401,46 +442,25 @@ export class DriftwoodApp {
       this.joinCodeInput = codeInput.value.toUpperCase()
     })
     joinRow.appendChild(codeInput)
-    joinRow.appendChild(
-      btn('参加する', 'btn-amber', () => this.joinOnlineRoom(this.joinCodeInput, this.netKind))
-    )
-    onlineCard.appendChild(joinRow)
+    joinRow.appendChild(btn('参加する', 'btn-amber', () => this.joinOnlineRoom(this.joinCodeInput, this.netKind)))
+    onSec.appendChild(joinRow)
 
-    // Quick local join option if URL has room
     if (this.joinCodeInput) {
-      const hint = el('div', 'mode-desc', `招待コード「${this.joinCodeInput}」を検出しました。「参加する」で入室できます。`)
-      hint.style.marginTop = '6px'
-      hint.style.color = '#0f766e'
-      hint.style.fontWeight = '700'
-      onlineCard.appendChild(hint)
+      onSec.appendChild(el('span', 'tag tag-good', `招待コード「${this.joinCodeInput}」検出済`))
     }
+    wrap.appendChild(onSec)
 
-    modes.appendChild(onlineCard)
-
-    const passCard = el('button', 'btn mode-card btn-amber')
-    passCard.type = 'button'
-    passCard.appendChild(el('span', 'mode-icon', '📱'))
-    const passTxt = el('div')
-    passTxt.appendChild(el('div', 'mode-title', '1台でパス＆プレイ'))
-    passTxt.appendChild(el('div', 'mode-desc', '覗き見防止カバー付きで1台のスマホを順番に回してプレイ'))
-    passCard.appendChild(passTxt)
-    passCard.addEventListener('click', () => this.openLobby('pass_and_play'))
-    modes.appendChild(passCard)
-
-    wrap.appendChild(modes)
-
-    const footerRow = el('div', 'join-row')
-    footerRow.appendChild(
+    const guideSec = el('div', 'section-block')
+    guideSec.appendChild(
       btn('📖 ルール・カード図鑑', 'btn-block', () => {
         this.showGuideModal = true
         this.render()
       })
     )
-    wrap.appendChild(footerRow)
+    wrap.appendChild(guideSec)
 
     parent.appendChild(wrap)
 
-    // Initialize animated island hero
     this.islandCanvas = new IslandCanvas(canvas)
     this.islandCanvas.setQuality(this.quality)
     this.islandCanvas.setState(null)
@@ -452,16 +472,17 @@ export class DriftwoodApp {
     const s = this.viewState
     const wrap = el('div', 'lobby-wrap')
 
-    const topRow = el('div', 'join-row')
+    const topRow = el('div', 'lobby-topbar')
     topRow.appendChild(
-      btn('← タイトルへ', 'btn-sm', () => {
+      btn('← 戻る', 'btn-sm', () => {
         this.cleanupSessions()
         this.screen = 'title'
         this.render()
       })
     )
+    topRow.appendChild(el('span', 'phase-title', '漂流ロビー'))
     topRow.appendChild(
-      btn('📖 ルール図鑑', 'btn-sm', () => {
+      btn('📖 図鑑', 'btn-sm', () => {
         this.showGuideModal = true
         this.render()
       })
@@ -469,7 +490,7 @@ export class DriftwoodApp {
     wrap.appendChild(topRow)
 
     if (!s) {
-      const waitBox = el('div', 'card-box')
+      const waitBox = el('div', 'section-block')
       waitBox.appendChild(el('div', 'phase-title', '接続中…'))
       const statusTxt =
         this.transportStatus.kind === 'connecting'
@@ -477,7 +498,7 @@ export class DriftwoodApp {
           : this.transportStatus.kind === 'error'
             ? this.transportStatus.message
             : '部屋情報を待機しています…'
-      waitBox.appendChild(el('p', '', statusTxt))
+      waitBox.appendChild(el('p', 'muted-note', statusTxt))
       wrap.appendChild(waitBox)
       parent.appendChild(wrap)
       return
@@ -485,36 +506,34 @@ export class DriftwoodApp {
 
     const isHost = Boolean(this.hostSession)
 
-    // Room Code & QR if online
     if (s.mode === 'online') {
-      const banner = el('div', 'card-box room-banner')
+      const banner = el('div', 'room-banner')
       const left = el('div')
-      left.appendChild(el('div', 'mode-desc', this.netKind === 'local' ? '同一ブラウザテスト部屋コード' : 'オンライン部屋コード'))
+      left.appendChild(el('div', 'res-sub', this.netKind === 'local' ? 'テスト部屋コード' : 'オンライン部屋コード'))
       left.appendChild(el('div', 'room-code-big', s.roomCode))
-
       const inviteUrl = `${window.location.origin}${window.location.pathname}?room=${s.roomCode}${this.netKind === 'local' ? '&net=local' : ''}`
       const copyBtn = btn('🔗 招待URLコピー', 'btn-sm btn-primary', () => {
         navigator.clipboard?.writeText(inviteUrl).catch(() => {})
         this.showToast('招待URLをコピーしました！')
       })
-      copyBtn.style.marginTop = '6px'
+      copyBtn.style.marginTop = '4px'
       left.appendChild(copyBtn)
       banner.appendChild(left)
 
       const qrBox = el('div', 'qr-box')
       const qrCanvas = el('canvas')
       qrBox.appendChild(qrCanvas)
-      qrBox.appendChild(el('div', 'res-sub', 'スマホで読み取り参加'))
+      qrBox.appendChild(el('div', 'res-sub', 'QRで参加'))
       banner.appendChild(qrBox)
 
       wrap.appendChild(banner)
-      QRCode.toCanvas(qrCanvas, inviteUrl, { width: 120, margin: 1 }).catch(() => {})
+      QRCode.toCanvas(qrCanvas, inviteUrl, { width: 92, margin: 1 }).catch(() => {})
     }
 
-    // Players Card
-    const playersCard = el('div', 'card-box')
+    // Players
+    const pHeadSec = el('div', 'section-block')
     const pHead = el('div', 'phase-head')
-    pHead.appendChild(el('div', 'phase-title', `漂流メンバー (${s.players.length} / 12人)`))
+    pHead.appendChild(el('div', 'phase-title', `参加メンバー (${s.players.length}/12人)`))
     if (isHost) {
       const addBtns = el('div', 'top-right')
       addBtns.appendChild(
@@ -522,7 +541,7 @@ export class DriftwoodApp {
       )
       if (s.mode === 'solo') {
         addBtns.appendChild(
-          btn('6人にする', 'btn-sm', () => {
+          btn('6人化', 'btn-sm', () => {
             const need = Math.max(0, 6 - s.players.length)
             if (need > 0) this.dispatchIntent({ type: 'ADD_CPU', count: need })
           }, s.players.length >= 6)
@@ -530,32 +549,28 @@ export class DriftwoodApp {
       }
       pHead.appendChild(addBtns)
     }
-    playersCard.appendChild(pHead)
+    pHeadSec.appendChild(pHead)
+    wrap.appendChild(pHeadSec)
 
     const pGrid = el('div', 'lobby-players-grid')
-    pGrid.style.marginTop = '8px'
     for (const p of s.players) {
       const chip = el('div', 'lobby-player-chip')
       chip.appendChild(createAvatarSvg(p.avatarId, 'happy'))
       const info = el('div')
       info.style.flex = '1'
       info.style.minWidth = '0'
-      const nm = el('div', 'player-name', p.name)
-      const role = el('div', 'res-sub', p.isHost ? '👑 ホスト' : p.isCpu ? '🤖 CPU' : '🧑 プレイヤー')
-      info.appendChild(nm)
-      info.appendChild(role)
+      info.appendChild(el('div', 'player-name', p.name))
+      info.appendChild(el('div', 'res-sub', p.isHost ? '👑親' : p.isCpu ? '🤖CPU' : '🧑人間'))
       chip.appendChild(info)
       if (isHost && !p.isHost) {
-        chip.appendChild(
-          btn('×', 'btn-sm', () => this.dispatchIntent({ type: 'REMOVE_PLAYER', targetId: p.id }))
-        )
+        chip.appendChild(btn('×', 'btn-sm', () => this.dispatchIntent({ type: 'REMOVE_PLAYER', targetId: p.id })))
       }
       pGrid.appendChild(chip)
     }
-    playersCard.appendChild(pGrid)
+    wrap.appendChild(pGrid)
 
     if (isHost && s.mode === 'pass_and_play') {
-      const addRow = el('div', 'join-row')
+      const addRow = el('div', 'section-block row-flex')
       const inp = el('input', 'text-input')
       inp.type = 'text'
       inp.placeholder = '追加するプレイヤー名'
@@ -573,34 +588,29 @@ export class DriftwoodApp {
           this.hostSession?.submitIntent(this.localHumanId, { type: 'UPDATE_OPTIONS', options: {} })
         }, s.players.length >= 12)
       )
-      playersCard.appendChild(addRow)
+      wrap.appendChild(addRow)
     }
 
-    wrap.appendChild(playersCard)
-
-    // Rules & Expansion Toggles
-    const rulesCard = el('div', 'card-box')
-    rulesCard.appendChild(el('div', 'phase-title', 'ルール・拡張モジュール設定'))
+    // Rule Toggles
     const tList = el('div', 'toggle-list')
-    tList.style.marginTop = '8px'
-
     const addToggle = (label: string, val: boolean, key: keyof GameOptions) => {
       const row = el('div', 'toggle-row')
       row.appendChild(el('span', '', label))
-      const toggleBtn = btn(val ? 'ON' : 'OFF', val ? 'btn-sm btn-primary' : 'btn-sm', () => {
-        this.dispatchIntent({ type: 'UPDATE_OPTIONS', options: { [key]: !val } })
-      }, !isHost)
-      row.appendChild(toggleBtn)
+      row.appendChild(
+        btn(val ? 'ON' : 'OFF', val ? 'btn-sm btn-primary' : 'btn-sm', () => {
+          this.dispatchIntent({ type: 'UPDATE_OPTIONS', options: { [key]: !val } })
+        }, !isHost)
+      )
       tList.appendChild(row)
     }
 
     addToggle('拡張：漂着品カード +20枚', s.options.useExpansionCards, 'useExpansionCards')
-    addToggle('拡張：キャラクター固有能力 (20種)', s.options.useExpansionCharacters, 'useExpansionCharacters')
-    addToggle('拡張：島の先客イベント (Lv1〜3)', s.options.useExpansionEvents, 'useExpansionEvents')
+    addToggle('拡張：キャラクター能力 (20種)', s.options.useExpansionCharacters, 'useExpansionCharacters')
+    addToggle('拡張：先客イベント (Lv1〜3)', s.options.useExpansionEvents, 'useExpansionEvents')
     addToggle('死者の声（脱落者も投票参加）', s.options.voiceOfTheDead, 'voiceOfTheDead')
 
     const tourRow = el('div', 'toggle-row')
-    tourRow.appendChild(el('span', '', 'トーナメント得点方式'))
+    tourRow.appendChild(el('span', '', 'トーナメント得点'))
     tourRow.appendChild(
       btn(
         s.options.tournamentMode === 'cooperative' ? '🤝 協力型' : '🗡️ 単独型',
@@ -617,11 +627,11 @@ export class DriftwoodApp {
       )
     )
     tList.appendChild(tourRow)
-    rulesCard.appendChild(tList)
-    wrap.appendChild(rulesCard)
+    wrap.appendChild(tList)
 
+    const foot = el('div', 'lobby-footer')
     if (isHost) {
-      wrap.appendChild(
+      foot.appendChild(
         btn(
           `🏝️ サバイバル開始！ (${s.players.length}人)`,
           'btn-primary btn-block',
@@ -630,13 +640,14 @@ export class DriftwoodApp {
         )
       )
     } else {
-      wrap.appendChild(el('div', 'card-box', '⏳ ホストがゲームを開始するのを待っています…'))
+      foot.appendChild(el('div', 'muted-note', '⏳ ホストの開始待ち…'))
     }
+    wrap.appendChild(foot)
 
     parent.appendChild(wrap)
   }
 
-  // ===== PLAY SCREEN =====
+  // ===== PLAY SCREEN (Zero Vertical Scroll on Mobile 390x844) =====
   private renderPlay(parent: HTMLElement): void {
     const s = this.getEffectiveState()
     if (!s) return
@@ -644,18 +655,16 @@ export class DriftwoodApp {
     const me = s.players.find((p) => p.id === (s.viewerId ?? this.localHumanId))
     const shell = el('div', 'play-shell')
 
-    // Pass & Play Privacy Cover
+    // Pass & Play Privacy Shield
     if (s.mode === 'pass_and_play' && s.phase !== 'GAME_OVER') {
       const targetId = this.getCurrentActiveViewerId(s)
       const targetP = s.players.find((p) => p.id === targetId)
       if (targetP && this.revealedPassPlayerId !== targetId) {
         const shield = el('div', 'privacy-shield')
-        shield.appendChild(el('div', 'pill pill-warn', `Day ${s.round} · パス＆プレイ`))
-        const h2 = el('h2', '', `📱 「${targetP.name}」さんに渡してください`)
-        shield.appendChild(h2)
-        shield.appendChild(el('p', '', '他の人に手札が見えないよう切り替えています。'))
+        shield.appendChild(el('div', 'tag tag-warn', `Day ${s.round} · パス＆プレイ`))
+        shield.appendChild(el('h2', '', `📱 「${targetP.name}」さんに渡してください`))
         shield.appendChild(
-          btn('タップして操作画面を開く', 'btn-amber', () => {
+          btn('タップして画面を開く', 'btn-amber', () => {
             this.revealedPassPlayerId = targetId
             sound.play('click')
             this.render()
@@ -669,15 +678,15 @@ export class DriftwoodApp {
     // 1. Top Bar
     const top = el('div', 'top-bar')
     const tLeft = el('div', 'top-left')
-    tLeft.appendChild(el('span', 'pill pill-good', `Day ${s.round}`))
+    tLeft.appendChild(el('span', 'tag tag-good', `Day${s.round}`))
     if (s.currentWeather) {
       const wTxt = s.currentWeather.isHurricane
-        ? '⛈️ 嵐到来！'
-        : `${s.currentWeather.rain === 0 ? '☀️' : '🌧️'} 雨${Math.min(3, s.currentWeather.rain + s.roundMods.rainBonusFromDance)}`
-      tLeft.appendChild(el('span', `pill ${s.currentWeather.isHurricane ? 'pill-danger' : s.currentWeather.rain === 0 ? 'pill-warn' : ''}`, wTxt))
+        ? '⛈️嵐'
+        : `${s.currentWeather.rain === 0 ? '☀️' : '🌧️'}雨${Math.min(3, s.currentWeather.rain + s.roundMods.rainBonusFromDance)}`
+      tLeft.appendChild(el('span', `tag ${s.currentWeather.isHurricane ? 'tag-danger' : s.currentWeather.rain === 0 ? 'tag-warn' : ''}`, wTxt))
     }
     if (me) {
-      tLeft.appendChild(el('span', 'pill pill-me', `👤${me.name}`))
+      tLeft.appendChild(el('span', 'tag tag-me', `👤${me.name}`))
     }
     top.appendChild(tLeft)
 
@@ -720,72 +729,66 @@ export class DriftwoodApp {
     const colBoard = el('div', 'col-board')
     const colControls = el('div', 'col-controls')
 
-    // Live Island Diorama + Resource Bar
-    const islandCard = el('div', 'card-box island-card')
+    // Island Canvas
     const canvasBox = el('div', 'island-canvas-box')
     const canvas = el('canvas', 'island-canvas')
     canvasBox.appendChild(canvas)
 
     const hudOverlay = el('div', 'island-hud-overlay')
     const leader = s.players[s.leaderIndex]
-    if (leader) {
-      hudOverlay.appendChild(el('span', 'pill', `👑 親: ${leader.name}`))
-    }
+    if (leader) hudOverlay.appendChild(el('span', 'tag', `👑${leader.name}`))
     const living = s.players.filter((p) => p.alive)
-    hudOverlay.appendChild(el('span', 'pill', `生存 ${living.length}/${s.players.length}人`))
+    hudOverlay.appendChild(el('span', 'tag', `${living.length}/${s.players.length}人`))
     canvasBox.appendChild(hudOverlay)
-    islandCard.appendChild(canvasBox)
+    colBoard.appendChild(canvasBox)
 
-    // Resource Bar
+    // Resources Bar (Clickable for detailed rules/breakdown)
     const needW = living.reduce((sum, p) => sum + (p.characterId === 'survivalist' ? 0 : p.characterId === 'burly' ? 2 : 1), 0)
     const needF = living.reduce((sum, p) => sum + (p.characterId === 'model' ? 0 : p.characterId === 'burly' ? 2 : 1), 0)
     const needR = living.reduce((sum, p) => sum + (p.characterId === 'child' ? 0 : p.characterId === 'survivalist' ? 2 : 1), 0)
 
     const resBar = el('div', 'resources-bar')
     const addResCell = (icon: string, valText: string, subText: string, cls: string) => {
-      const c = el('div', `res-cell ${cls}`)
-      c.appendChild(el('div', 'res-val', `${icon} ${valText}`))
+      const c = el('button', `res-cell ${cls}`)
+      c.type = 'button'
+      c.appendChild(el('div', 'res-val', `${icon}${valText}`))
       c.appendChild(el('div', 'res-sub', subText))
+      c.addEventListener('click', () => {
+        this.showResourceModal = true
+        sound.play('click')
+        this.render()
+      })
       resBar.appendChild(c)
     }
 
-    addResCell('💧', `${s.water}/${RESOURCE_MAX}`, `今夜必要 ${needW}`, s.water < needW ? 'res-danger' : s.water >= needW * 2 ? 'res-good' : '')
-    addResCell('🐟', `${s.food}/${RESOURCE_MAX}`, `今夜必要 ${needF}`, s.food < needF ? 'res-danger' : s.food >= needF * 2 ? 'res-good' : '')
-    addResCell('🪵', `${s.wood}/${WOOD_PER_RAFT}`, `あと${WOOD_PER_RAFT - s.wood}でいかだ`, '')
-    addResCell('🛶', `${s.rafts}/${needR}`, s.rafts >= needR ? '席OK!' : `不足 ${needR - s.rafts}`, s.rafts >= needR ? 'res-good' : s.currentWeather?.isHurricane ? 'res-danger' : '')
-    islandCard.appendChild(resBar)
-    colBoard.appendChild(islandCard)
+    addResCell('💧', `${s.water}`, `必${needW}`, s.water < needW ? 'res-danger' : s.water >= needW * 2 ? 'res-good' : '')
+    addResCell('🐟', `${s.food}`, `必${needF}`, s.food < needF ? 'res-danger' : s.food >= needF * 2 ? 'res-good' : '')
+    addResCell('🪵', `${s.wood}/${WOOD_PER_RAFT}`, `木`, '')
+    addResCell('🛶', `${s.rafts}/${needR}`, s.rafts >= needR ? '席OK' : `不${needR - s.rafts}`, s.rafts >= needR ? 'res-good' : s.currentWeather?.isHurricane ? 'res-danger' : '')
+    colBoard.appendChild(resBar)
 
-    // Round Modifiers / Peeked Weather Banner
+    // Single compact slim banner if modifiers OR last ball draw
     if (s.roundMods.forbiddenAction || s.roundMods.taxedResource || s.roundMods.nextWeatherPeekedByLeader) {
-      const modBar = el('div', 'ball-banner')
       const parts: string[] = []
-      if (s.roundMods.forbiddenAction) parts.push(`🚧 禁止: ${s.roundMods.forbiddenAction}`)
-      if (s.roundMods.taxedResource) parts.push(`💰 課税(-1): ${s.roundMods.taxedResource}`)
-      if (s.roundMods.nextWeatherPeekedByLeader) parts.push(`🔮 明日の雨: ${s.roundMods.nextWeatherPeekedByLeader.label}`)
-      modBar.appendChild(el('span', '', parts.join(' ｜ ')))
-      colBoard.appendChild(modBar)
+      if (s.roundMods.forbiddenAction) parts.push(`🚧禁止:${s.roundMods.forbiddenAction}`)
+      if (s.roundMods.taxedResource) parts.push(`💰課税:${s.roundMods.taxedResource}`)
+      if (s.roundMods.nextWeatherPeekedByLeader) parts.push(`🔮明日:${s.roundMods.nextWeatherPeekedByLeader.label}`)
+      colBoard.appendChild(el('div', 'slim-banner', parts.join(' ｜ ')))
     }
-
-    // Last Ball Draw Banner
     if (s.lastBallDraw) {
       const b = s.lastBallDraw
-      const banner = el('div', 'ball-banner')
-      const ballsStr = b.balls
-        .map((x) => (x.color === 'black' ? '⚫🐍' : `⚪${x.fish}`))
-        .join(' ')
+      const ballsStr = b.balls.map((x) => (x.color === 'black' ? '⚫🐍' : `⚪${x.fish}`)).join(' ')
       const txt =
         b.kind === 'fish'
-          ? `🎣 ${b.playerName}: [ ${ballsStr} ] → 食料 +${b.gained}`
+          ? `🎣 ${b.playerName}: [${ballsStr}] → 食+${b.gained}`
           : b.bitten
-            ? `🐍 ${b.playerName}: [ ${ballsStr} ] 毒ヘビに噛まれた！`
-            : `🪵 ${b.playerName}: [ ${ballsStr} ] → 木材 +${b.gained}`
-      banner.appendChild(el('span', '', txt))
-      colBoard.appendChild(banner)
+            ? `🐍 ${b.playerName}: [${ballsStr}] 毒ヘビマヒ！`
+            : `🪵 ${b.playerName}: [${ballsStr}] → 木+${b.gained}`
+      colBoard.appendChild(el('div', 'slim-banner', txt))
     }
 
-    // Players Grid
-    const pGrid = el('div', 'players-grid')
+    // Players Grid (3 cols <= 6 players, 4 cols >= 7 players)
+    const pGrid = el('div', `players-grid ${s.players.length > 6 ? 'many-players' : ''}`)
     const now = Date.now()
     const currentActor = s.players[s.currentActorIndex]
 
@@ -820,13 +823,12 @@ export class DriftwoodApp {
 
       const nameCol = el('div')
       nameCol.style.minWidth = '0'
-      const nm = el('div', 'player-name', `${leader?.id === p.id ? '👑' : ''}${p.name}`)
-      nameCol.appendChild(nm)
+      nameCol.appendChild(el('div', 'player-name', `${leader?.id === p.id ? '👑' : ''}${p.name}`))
 
       const badges = el('div', 'player-badges')
       badges.appendChild(el('span', 'mini-tag', `🃏${p.handCount}`))
-      if (p.sick && p.alive) badges.appendChild(el('span', 'mini-tag', '🐍マヒ'))
-      if (!p.alive) badges.appendChild(el('span', 'mini-tag', '💀脱落'))
+      if (p.sick && p.alive) badges.appendChild(el('span', 'mini-tag', '🐍'))
+      if (!p.alive) badges.appendChild(el('span', 'mini-tag', '💀'))
       if (p.hasSacredGrave) badges.appendChild(el('span', 'mini-tag', '⛩️'))
       if (p.hasBulletproofVest) badges.appendChild(el('span', 'mini-tag', '🦺'))
       for (const eq of p.equipped) {
@@ -839,16 +841,14 @@ export class DriftwoodApp {
 
       if (p.characterId) {
         const ch = CHAR_BY_ID[p.characterId]
-        if (ch) {
-          tile.appendChild(el('div', 'res-sub', `${ch.icon} ${ch.name}`))
-        }
+        if (ch) tile.appendChild(el('div', 'res-sub', `${ch.icon}${ch.name}`))
       }
 
       pGrid.appendChild(tile)
     }
     colBoard.appendChild(pGrid)
 
-    // Right / Lower Column: Phase Actions + Hand + Chat
+    // Right / Lower Controls
     this.renderPhasePanel(colControls, s, me)
     if (me) this.renderHandTray(colControls, s, me)
     this.renderChatBox(colControls, s, me)
@@ -857,6 +857,11 @@ export class DriftwoodApp {
     body.appendChild(colControls)
     shell.appendChild(body)
 
+    // Tap-to-reveal Modals
+    if (this.showWoodModal && me) this.renderWoodRiskModal(shell, s, me)
+    if (this.showResourceModal) this.renderResourceModal(shell, s, needW, needF, needR)
+    if (this.showPhraseModal) this.renderPhraseModal(shell)
+    if (this.showChatHistoryModal) this.renderChatHistoryModal(shell, s)
     if (this.selectedCardUid && me) this.renderCardModal(shell, s, me)
     if (this.inspectPlayerId) this.renderPlayerInspectModal(shell, s, me)
     if (s.pendingPeekModal) this.renderPeekModal(shell, s.pendingPeekModal)
@@ -870,17 +875,29 @@ export class DriftwoodApp {
   }
 
   private renderPhasePanel(parent: HTMLElement, s: GameState, me?: PlayerState): void {
-    const box = el('div', 'card-box phase-panel')
+    const box = el('div', 'phase-panel')
+
+    const makeHead = (title: string, helpTitle: string, helpLines: string[]) => {
+      const head = el('div', 'phase-head')
+      head.appendChild(el('div', 'phase-title', title))
+      head.appendChild(
+        btn('?', 'btn-icon', () => {
+          this.infoModal = { title: helpTitle, lines: helpLines }
+          this.render()
+        })
+      )
+      return head
+    }
 
     if (s.phase === 'ROUND_EVENT' && s.activeEvent) {
       const ev = s.activeEvent
       const leader = s.players[s.leaderIndex]!
-      box.appendChild(el('div', 'phase-title', `🏝️ イベント [Lv.${ev.level}] ${ev.icon} ${ev.name}`))
-      box.appendChild(el('div', 'mode-desc', ev.description))
+      box.appendChild(
+        makeHead(`🏝️ [Lv.${ev.level}] ${ev.icon}${ev.name}`, `${ev.icon} ${ev.name}`, [ev.description])
+      )
 
       if (ev.tieCandidates.length > 0) {
         if (me?.id === leader.id) {
-          box.appendChild(el('div', 'pill pill-warn', '同票です！リーダーとして決定してください'))
           const vGrid = el('div', 'vote-grid')
           for (const cid of ev.tieCandidates) {
             const cp = s.players.find((p) => p.id === cid)
@@ -888,7 +905,7 @@ export class DriftwoodApp {
           }
           box.appendChild(vGrid)
         } else {
-          box.appendChild(el('div', '', `⏳ リーダー ${leader.name} が裁定中…`))
+          box.appendChild(el('div', 'muted-note', `⏳ 親(${leader.name})が裁定中`))
         }
       } else if (ev.mode === 'leader_choice') {
         if (me?.id === leader.id) {
@@ -899,21 +916,19 @@ export class DriftwoodApp {
           }
           box.appendChild(cGrid)
         } else {
-          box.appendChild(el('div', '', `⏳ リーダー ${leader.name} がイベント対応を選択中…`))
+          box.appendChild(el('div', 'muted-note', `⏳ 親(${leader.name})が選択中`))
         }
       } else {
-        // Vote benefit / sacrifice
         const alreadyVoted = me ? Boolean(ev.votes[me.id]) : true
         if (me && me.alive && !alreadyVoted) {
-          box.appendChild(el('div', 'pill pill-warn', '対象を1人選んで投票してください'))
-          const vGrid = el('div', 'vote-grid')
-          for (const p of s.players.filter((x) => x.alive)) {
-            if (ev.eventId === 'ev_bulletproof_vest' && p.id === me.id) continue
+          const candidates = s.players.filter((x) => x.alive && !(ev.eventId === 'ev_bulletproof_vest' && x.id === me.id))
+          const vGrid = el('div', `vote-grid ${candidates.length > 4 ? 'many-targets' : ''}`)
+          for (const p of candidates) {
             vGrid.appendChild(btn(p.name, 'btn-amber btn-sm', () => this.dispatchIntent({ type: 'EVENT_VOTE', targetId: p.id })))
           }
           box.appendChild(vGrid)
         } else {
-          box.appendChild(el('div', '', `⏳ 他のメンバーのイベント投票待ち…`))
+          box.appendChild(el('div', 'muted-note', '⏳ イベント投票中…'))
         }
       }
       parent.appendChild(box)
@@ -923,12 +938,19 @@ export class DriftwoodApp {
     if (s.phase === 'ACTION') {
       const actor = s.players[s.currentActorIndex]
       const isMyTurn = Boolean(me && actor && actor.id === me.id && me.alive && !me.sick)
-      const head = el('div', 'phase-head')
-      head.appendChild(el('div', 'phase-title', isMyTurn ? '🎯 あなたの行動ターン' : `⏳ ${actor?.name ?? ''} の行動ターン`))
-      if (isMyTurn && me && me.actionsRemaining > 1) {
-        head.appendChild(el('span', 'pill pill-good', `残り${me.actionsRemaining}回行動`))
-      }
-      box.appendChild(head)
+      box.appendChild(
+        makeHead(
+          isMyTurn ? `🎯 あなたの番${me && me.actionsRemaining > 1 ? ` (残${me.actionsRemaining})` : ''}` : `⏳ ${actor?.name ?? ''} の番`,
+          '行動フェイズのルール',
+          [
+            '🐟 釣り：麻袋から玉を1個引き、魚の絵の数(1〜3)だけ食料が増えます。',
+            '💧 水汲み：本日の天候の雨量ぶん水が増えます（ブリキバケツ装備時は2倍）。',
+            '📦 難破船探索：非公開の漂着品カードを1枚引きます。',
+            '🪵 伐採：安全に木材+1（手斧で+2）。追加で1〜5玉引けば増えますが黒玉で毒マヒになります。',
+            '※手札カードは誰の番でも割り込み使用できます。',
+          ]
+        )
+      )
 
       if (isMyTurn && me) {
         const forbidden = s.roundMods.forbiddenAction
@@ -944,64 +966,23 @@ export class DriftwoodApp {
               : rainNow
 
         const aGrid = el('div', 'action-grid')
-
-        const fishBtn = el('button', 'btn btn-blue action-btn')
-        fishBtn.type = 'button'
-        fishBtn.disabled = isDisabled('fish')
-        fishBtn.appendChild(el('span', 'action-btn-main', '🐟 釣りをする'))
-        fishBtn.appendChild(el('span', 'action-btn-sub', '食料 +1〜3（玉引き）'))
-        fishBtn.addEventListener('click', () => this.dispatchIntent({ type: 'ACTION_FISH' }))
-        aGrid.appendChild(fishBtn)
-
-        const waterBtn = el('button', 'btn btn-primary action-btn')
-        waterBtn.type = 'button'
-        waterBtn.disabled = isDisabled('water')
-        waterBtn.appendChild(el('span', 'action-btn-main', '💧 水を汲む'))
-        waterBtn.appendChild(el('span', 'action-btn-sub', `水 +${waterAmt}（バケツ時×2）`))
-        waterBtn.addEventListener('click', () => this.dispatchIntent({ type: 'ACTION_WATER' }))
-        aGrid.appendChild(waterBtn)
-
-        const searchBtn = el('button', 'btn action-btn')
-        searchBtn.type = 'button'
-        searchBtn.disabled = isDisabled('search')
-        searchBtn.appendChild(el('span', 'action-btn-main', '📦 難破船探索'))
-        searchBtn.appendChild(el('span', 'action-btn-sub', '秘密のカード +1枚'))
-        searchBtn.addEventListener('click', () => this.dispatchIntent({ type: 'ACTION_SEARCH' }))
-        aGrid.appendChild(searchBtn)
-
-        const woodGoBtn = el('button', 'btn btn-amber action-btn')
-        woodGoBtn.type = 'button'
-        woodGoBtn.disabled = isDisabled('wood')
-        woodGoBtn.appendChild(el('span', 'action-btn-main', `🪵 伐採 (+${this.woodExtraBalls}玉)`))
-        woodGoBtn.appendChild(el('span', 'action-btn-sub', `安全+1 / 成功で+${1 + this.woodExtraBalls}`))
-        woodGoBtn.addEventListener('click', () =>
-          this.dispatchIntent({ type: 'ACTION_WOOD', extraBalls: this.woodExtraBalls })
+        aGrid.appendChild(
+          btn('🐟 釣り', 'btn-blue action-btn', () => this.dispatchIntent({ type: 'ACTION_FISH' }), isDisabled('fish'))
         )
-        aGrid.appendChild(woodGoBtn)
-        box.appendChild(aGrid)
-
-        // Wood risk selector
-        const riskRow = el('div', 'wood-risk-row')
-        const riskHead = el('div', 'phase-head')
-        riskHead.appendChild(el('span', 'res-sub', '伐採の追加玉数（黒玉1個で毒ヘビマヒ）'))
-        const pct = Math.round((this.woodExtraBalls / 6) * 100)
-        riskHead.appendChild(el('span', `pill ${pct >= 50 ? 'pill-danger' : 'pill-warn'}`, `危険度 ${pct}%`))
-        riskRow.appendChild(riskHead)
-
-        const pills = el('div', 'risk-pills')
-        for (let k = 0; k <= 5; k++) {
-          const rb = el('button', `risk-pill ${this.woodExtraBalls === k ? 'selected' : ''}`, k === 0 ? '安全0' : `+${k}玉`)
-          rb.type = 'button'
-          rb.addEventListener('click', () => {
-            this.woodExtraBalls = k
+        aGrid.appendChild(
+          btn(`💧 水汲み (+${waterAmt})`, 'btn-primary action-btn', () => this.dispatchIntent({ type: 'ACTION_WATER' }), isDisabled('water'))
+        )
+        aGrid.appendChild(
+          btn('📦 難破船探索', 'action-btn', () => this.dispatchIntent({ type: 'ACTION_SEARCH' }), isDisabled('search'))
+        )
+        aGrid.appendChild(
+          btn('🪵 伐採…', 'btn-amber action-btn', () => {
+            this.showWoodModal = true
+            sound.play('click')
             this.render()
-          })
-          pills.appendChild(rb)
-        }
-        riskRow.appendChild(pills)
-        box.appendChild(riskRow)
-      } else {
-        box.appendChild(el('div', 'mode-desc', '他のメンバーの行動を待っています。手札の割り込みや相談はいつでも可能です。'))
+          }, isDisabled('wood'))
+        )
+        box.appendChild(aGrid)
       }
 
       parent.appendChild(box)
@@ -1019,29 +1000,30 @@ export class DriftwoodApp {
               ? '脱出用の水'
               : ctx.stage === 'escape_food'
                 ? '脱出用の食料'
-                : 'いかだの席'
-      box.appendChild(el('div', 'phase-title', `⚠️ ${label} が ${ctx.deficit} 足りません！`))
+                : 'いかだ席'
       box.appendChild(
-        el(
-          'div',
-          'mode-desc',
-          ctx.zeroStockNoVote
-            ? '共有在庫が0のため投票は行われません！個人用の資源カードを今すぐ使うか受け取らないと脱落します。'
-            : '手札の資源カードを出して補うか、交渉・銃撃のあと投票へ進みます。'
+        makeHead(
+          `⚠️ ${label}が ${ctx.deficit} 不足`,
+          `${label}不足の解決方法`,
+          [
+            ctx.zeroStockNoVote
+              ? '共有在庫が0のため投票は行われません。手札の資源カードで個人防衛できない人は脱落します。'
+              : '手札の資源カードを出して補うか、交渉・銃撃のあと「投票へ進む」を押して追放者を決めます。',
+          ]
         )
       )
 
-      const row = el('div', 'join-row')
+      const row = el('div', 'row-flex')
       if (me && me.alive && !me.sick && me.characterId === 'glutton' && (ctx.stage === 'food' || ctx.stage === 'escape_food')) {
         row.appendChild(
-          btn('🍽️ 木材2本を食べる', 'btn-amber', () => this.dispatchIntent({ type: 'LAST_STAND_GLUTTON_EAT_WOOD' }))
+          btn('🍽️木2食', 'btn-amber btn-sm', () => this.dispatchIntent({ type: 'LAST_STAND_GLUTTON_EAT_WOOD' }))
         )
       }
       const alreadyReady = me ? ctx.readyPlayerIds.includes(me.id) : true
       row.appendChild(
         btn(
-          alreadyReady ? '待機中…' : ctx.zeroStockNoVote ? '個人処理を終えて次へ' : '投票へ進む',
-          'btn-danger btn-block',
+          alreadyReady ? '待機中…' : ctx.zeroStockNoVote ? '個人処理を確定' : '投票へ進む',
+          'btn-danger btn-flex',
           () => this.dispatchIntent({ type: 'CONFIRM_SHORTAGE_PREP' }),
           alreadyReady || !me || !me.alive
         )
@@ -1053,7 +1035,14 @@ export class DriftwoodApp {
 
     if (s.phase === 'VOTING' && s.shortage) {
       const ctx = s.shortage
-      box.appendChild(el('div', 'phase-title', `🫵 追放投票（あと ${ctx.deficit} 不足）`))
+      box.appendChild(
+        makeHead(
+          `🫵 追放投票 (不足${ctx.deficit})`,
+          '追放投票のルール',
+          ['最多票を集めた1人が脱落候補になります。同票は親が決定。手札カードで回避や銃撃も可能です。']
+        )
+      )
+
       const canIVote = Boolean(
         me &&
           (me.alive ? !me.sick : s.options.voiceOfTheDead) &&
@@ -1062,19 +1051,8 @@ export class DriftwoodApp {
       )
 
       if (me && ctx.crystalOrbPendingIds.includes(me.id) && !ctx.crystalOrbRevealDone) {
-        box.appendChild(el('div', 'pill pill-warn', '🔮 予見ガラス玉：他の人の投票が開示されるまで待機中…'))
+        box.appendChild(el('span', 'tag tag-warn', '🔮 他者の投票開示待ち…'))
       } else if (canIVote && me) {
-        if (ctx.crystalOrbRevealDone && ctx.crystalOrbPendingIds.includes(me.id)) {
-          const tally: string[] = []
-          for (const [vId, tId] of Object.entries(ctx.votes)) {
-            if (tId === '__voted__') continue
-            const vn = s.players.find((p) => p.id === vId)?.name ?? ''
-            const tn = s.players.find((p) => p.id === tId)?.name ?? ''
-            tally.push(`${vn}→${tn}`)
-          }
-          if (tally.length > 0) box.appendChild(el('div', 'mode-desc', `先行投票: ${tally.join(' / ')}`))
-        }
-        const vGrid = el('div', 'vote-grid')
         const targets = s.players.filter(
           (p) =>
             p.alive &&
@@ -1083,14 +1061,15 @@ export class DriftwoodApp {
             p.id !== me.id
         )
         const list = targets.length > 0 ? targets : s.players.filter((p) => p.alive && !ctx.exemptPlayerIds.includes(p.id))
+        const vGrid = el('div', `vote-grid ${list.length > 4 ? 'many-targets' : ''}`)
         for (const t of list) {
           vGrid.appendChild(
-            btn(`👉 ${t.name}`, 'btn-danger btn-sm', () => this.dispatchIntent({ type: 'CAST_VOTE', targetId: t.id }))
+            btn(`👉${t.name}`, 'btn-danger btn-sm', () => this.dispatchIntent({ type: 'CAST_VOTE', targetId: t.id }))
           )
         }
         box.appendChild(vGrid)
       } else {
-        box.appendChild(el('div', 'mode-desc', '⏳ 他の参加者の投票集計中…'))
+        box.appendChild(el('div', 'muted-note', '⏳ 投票集計中…'))
       }
       parent.appendChild(box)
       return
@@ -1098,21 +1077,20 @@ export class DriftwoodApp {
 
     if (s.phase === 'TIE_BREAK' && s.shortage) {
       const leader = s.players[s.leaderIndex]!
-      box.appendChild(el('div', 'phase-title', '⚖️ 同票裁定！'))
+      box.appendChild(makeHead('⚖️ 同票裁定', '同票時のルール', ['同票になった候補から親（リーダー）が1人を選びます。']))
       if (me?.id === leader.id) {
-        box.appendChild(el('div', 'mode-desc', 'リーダーとして脱落させる1人を選んでください。'))
-        const vGrid = el('div', 'vote-grid')
+        const vGrid = el('div', `vote-grid ${s.shortage.tieCandidates.length > 4 ? 'many-targets' : ''}`)
         for (const cid of s.shortage.tieCandidates) {
           const cp = s.players.find((p) => p.id === cid)
           if (cp) {
             vGrid.appendChild(
-              btn(`👉 ${cp.name}`, 'btn-danger btn-sm', () => this.dispatchIntent({ type: 'TIE_BREAK_VOTE', targetId: cp.id }))
+              btn(`👉${cp.name}`, 'btn-danger btn-sm', () => this.dispatchIntent({ type: 'TIE_BREAK_VOTE', targetId: cp.id }))
             )
           }
         }
         box.appendChild(vGrid)
       } else {
-        box.appendChild(el('div', 'mode-desc', `⏳ リーダー ${leader.name} の最終決断を待っています…`))
+        box.appendChild(el('div', 'muted-note', `⏳ 親(${leader.name})が決定中…`))
       }
       parent.appendChild(box)
       return
@@ -1121,23 +1099,22 @@ export class DriftwoodApp {
     if (s.phase === 'LAST_STAND' && s.shortage && s.shortage.accusedPlayerId) {
       const acc = s.players.find((p) => p.id === s.shortage!.accusedPlayerId)!
       const isAccusedMe = me?.id === acc.id
-      box.appendChild(el('div', 'phase-title', `🫵 ${acc.name} が最多票を集めた！`))
       box.appendChild(
-        el(
-          'div',
-          'mode-desc',
-          isAccusedMe
-            ? '手札から対応する資源カード・ほら貝・拳銃を使うか、誰かに助けてもらえなければ脱落します！'
-            : `${acc.name} が切り札を出すか、観念するのを待っています（手札を譲渡して救うことも可）。`
+        makeHead(
+          `🫵 ${acc.name} が最多票`,
+          '最後のあがき',
+          ['最多票になった人も、不足資源の個人カード・ほら貝・信号拳銃＋弾丸で助かることができます。']
         )
       )
       if (isAccusedMe) {
-        const acts = el('div', 'join-row')
+        const acts = el('div', 'row-flex')
         if (me?.characterId === 'glutton' && (s.shortage.stage === 'food' || s.shortage.stage === 'escape_food')) {
-          acts.appendChild(btn('🍽️ 木材2を食べて生存', 'btn-amber', () => this.dispatchIntent({ type: 'LAST_STAND_GLUTTON_EAT_WOOD' })))
+          acts.appendChild(btn('🍽️木2食', 'btn-amber btn-sm', () => this.dispatchIntent({ type: 'LAST_STAND_GLUTTON_EAT_WOOD' })))
         }
-        acts.appendChild(btn('観念して脱落する', 'btn-danger btn-block', () => this.dispatchIntent({ type: 'LAST_STAND_FORFEIT' })))
+        acts.appendChild(btn('観念して脱落する', 'btn-danger btn-flex', () => this.dispatchIntent({ type: 'LAST_STAND_FORFEIT' })))
         box.appendChild(acts)
+      } else {
+        box.appendChild(el('div', 'muted-note', `⏳ ${acc.name} の対応待ち…`))
       }
       parent.appendChild(box)
       return
@@ -1146,16 +1123,18 @@ export class DriftwoodApp {
     if (s.phase === 'GAME_OVER' && s.gameOver) {
       const go = s.gameOver
       const win = go.outcome === 'escaped'
-      box.appendChild(el('div', 'phase-title', win ? '🎉 無人島からの生還成功！' : '💀 生還失敗…全員が島に消えた'))
-      box.appendChild(el('div', '', go.reason))
-      const scoreLines = s.players
-        .map((p) => `${p.name}: +${go.scores[p.id] ?? 0}pt (累計${p.score}pt)`)
-        .join(' / ')
-      box.appendChild(el('div', 'res-sub', scoreLines))
+      box.appendChild(
+        makeHead(
+          win ? '🎉 脱出成功！' : '💀 生還失敗…',
+          '試合結果詳細',
+          [go.reason, ...s.players.map((p) => `${p.name}: +${go.scores[p.id] ?? 0}pt (累計${p.score}pt)`)]
+        )
+      )
+      box.appendChild(el('div', 'muted-note', go.reason))
 
-      const btns = el('div', 'join-row')
+      const btns = el('div', 'row-flex')
       if (this.hostSession) {
-        btns.appendChild(btn('🔄 同じメンバーでもう1戦', 'btn-primary btn-block', () => this.dispatchIntent({ type: 'RESTART_MATCH' })))
+        btns.appendChild(btn('🔄 もう1戦', 'btn-primary btn-flex', () => this.dispatchIntent({ type: 'RESTART_MATCH' })))
       }
       btns.appendChild(
         btn('🏠 タイトルへ', 'btn-sm', () => {
@@ -1166,21 +1145,22 @@ export class DriftwoodApp {
       )
       box.appendChild(btns)
       parent.appendChild(box)
+      return
     }
 
     parent.appendChild(box)
   }
 
   private renderHandTray(parent: HTMLElement, _s: GameState, me: PlayerState): void {
-    const box = el('div', 'card-box hand-card-box')
+    const box = el('div', 'hand-section')
     const head = el('div', 'phase-head')
-    head.appendChild(el('div', 'phase-title', `🃏 あなたの手札 (${me.hand.length}枚)`))
+    head.appendChild(el('div', 'phase-title', `🃏 手札 (${me.hand.length}枚)`))
     head.appendChild(el('span', 'res-sub', 'タップで使用・譲渡'))
     box.appendChild(head)
 
     const scroll = el('div', 'hand-scroll')
     if (me.hand.length === 0) {
-      scroll.appendChild(el('div', 'res-sub', '手札はありません（難破船探索で入手できます）'))
+      scroll.appendChild(el('div', 'res-sub', '手札なし'))
     } else {
       for (const c of me.hand) {
         const def = CARD_BY_ID[c.cardId]
@@ -1202,39 +1182,27 @@ export class DriftwoodApp {
   }
 
   private renderChatBox(parent: HTMLElement, s: GameState, me?: PlayerState): void {
-    const box = el('div', 'card-box chat-box')
-    const feed = el('div', 'chat-feed')
-    const recent = s.chat.slice(-12)
-    if (recent.length === 0) {
-      feed.appendChild(el('div', 'res-sub', '💬 相談・ハッタリ・命乞いをここで発言できます'))
-    } else {
-      for (const m of recent) {
-        const line = el('div')
-        const strong = el('strong', '', `${m.playerName}: `)
-        line.appendChild(strong)
-        line.appendChild(document.createTextNode(m.text))
-        feed.appendChild(line)
-      }
-    }
-    box.appendChild(feed)
+    const box = el('div', 'chat-bar')
 
-    if (this.showPhrasePicker) {
-      const pWrap = el('div', 'vote-grid')
-      for (const phrase of QUICK_PHRASES) {
-        pWrap.appendChild(
-          btn(phrase, 'btn-sm', () => {
-            this.showPhrasePicker = false
-            this.dispatchIntent({ type: 'SEND_CHAT', text: phrase })
-          })
-        )
-      }
-      box.appendChild(pWrap)
-    }
+    const latest = s.chat[s.chat.length - 1]
+    const latestBtn = el(
+      'button',
+      'chat-latest-line',
+      latest ? `💬 ${latest.playerName}: ${latest.text}` : '💬 発言・履歴を見る（タップ）'
+    )
+    latestBtn.type = 'button'
+    latestBtn.addEventListener('click', () => {
+      this.showChatHistoryModal = true
+      sound.play('click')
+      this.render()
+    })
+    box.appendChild(latestBtn)
 
     const row = el('div', 'chat-input-row')
     row.appendChild(
       btn('💬定型', 'btn-sm btn-amber', () => {
-        this.showPhrasePicker = !this.showPhrasePicker
+        this.showPhraseModal = true
+        sound.play('click')
         this.render()
       })
     )
@@ -1266,7 +1234,156 @@ export class DriftwoodApp {
     parent.appendChild(box)
   }
 
-  // ===== Modals =====
+  // ===== Tap-to-Reveal Modals =====
+  private renderWoodRiskModal(parent: HTMLElement, s: GameState, me: PlayerState): void {
+    const backdrop = el('div', 'modal-backdrop')
+    const modal = el('div', 'modal-card')
+    const close = () => {
+      this.showWoodModal = false
+      this.render()
+    }
+
+    const safeAmt = me.equipped.some((c) => c.cardId === 'hand_axe') ? 2 : 1
+    const pct = Math.round((this.woodExtraBalls / 6) * 100)
+
+    modal.appendChild(el('div', 'phase-title', '🪵 森へ伐採に行く'))
+    modal.appendChild(
+      el('div', 'muted-note', `安全分 +${safeAmt}本に加え、追加で1〜5玉引けます。黒玉(毒ヘビ)が出ると追加分0＆毒マヒになります。`)
+    )
+
+    const riskHead = el('div', 'phase-head')
+    riskHead.appendChild(el('span', 'res-sub', `現在木材 ${s.wood}/${WOOD_PER_RAFT} · いかだ ${s.rafts}`))
+    riskHead.appendChild(el('span', `tag ${pct >= 50 ? 'tag-danger' : 'tag-warn'}`, `黒玉確率 ${pct}%`))
+    modal.appendChild(riskHead)
+
+    const pills = el('div', 'risk-pills')
+    for (let k = 0; k <= 5; k++) {
+      const rb = el('button', `risk-pill ${this.woodExtraBalls === k ? 'selected' : ''}`, k === 0 ? '安全0' : `+${k}玉`)
+      rb.type = 'button'
+      rb.addEventListener('click', () => {
+        this.woodExtraBalls = k
+        sound.play('click')
+        this.render()
+      })
+      pills.appendChild(rb)
+    }
+    modal.appendChild(pills)
+
+    modal.appendChild(
+      btn(`🪵 伐採を実行 (+${safeAmt}〜+${safeAmt + this.woodExtraBalls}本)`, 'btn-amber btn-block', () => {
+        this.showWoodModal = false
+        this.dispatchIntent({ type: 'ACTION_WOOD', extraBalls: this.woodExtraBalls })
+      })
+    )
+    modal.appendChild(btn('キャンセル', 'btn-sm', close))
+
+    backdrop.appendChild(modal)
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) close()
+    })
+    parent.appendChild(backdrop)
+  }
+
+  private renderResourceModal(parent: HTMLElement, s: GameState, needW: number, needF: number, needR: number): void {
+    const backdrop = el('div', 'modal-backdrop')
+    const modal = el('div', 'modal-card')
+    const close = () => {
+      this.showResourceModal = false
+      this.render()
+    }
+
+    modal.appendChild(el('div', 'phase-title', '📊 島の資源と脱出条件'))
+    modal.appendChild(el('div', '', `💧 水：${s.water} / ${RESOURCE_MAX}（今夜消費 ${needW} · 脱出にはさらに人数分）`))
+    modal.appendChild(el('div', '', `🐟 食料：${s.food} / ${RESOURCE_MAX}（今夜消費 ${needF} · 脱出にはさらに人数分）`))
+    modal.appendChild(el('div', '', `🪵 木材：${s.wood} / ${WOOD_PER_RAFT}（6本でいかだ1席完成）`))
+    modal.appendChild(el('div', '', `🛶 いかだ：${s.rafts} 席（生存者必要席数 ${needR}）`))
+    modal.appendChild(el('div', 'muted-note', '毎晩の水と食料を配ったあと、「いかだ・水・食料」がすべて生存人数以上あれば全員で脱出勝利！'))
+    modal.appendChild(btn('閉じる', 'btn-sm', close))
+
+    backdrop.appendChild(modal)
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) close()
+    })
+    parent.appendChild(backdrop)
+  }
+
+  private renderPhraseModal(parent: HTMLElement): void {
+    const backdrop = el('div', 'modal-backdrop')
+    const modal = el('div', 'modal-card')
+    const close = () => {
+      this.showPhraseModal = false
+      this.render()
+    }
+
+    modal.appendChild(el('div', 'phase-title', '💬 定型文で交渉・アピール'))
+    const grid = el('div', 'vote-grid')
+    for (const phrase of QUICK_PHRASES) {
+      grid.appendChild(
+        btn(phrase, 'btn-sm', () => {
+          this.showPhraseModal = false
+          this.dispatchIntent({ type: 'SEND_CHAT', text: phrase })
+        })
+      )
+    }
+    modal.appendChild(grid)
+    modal.appendChild(btn('閉じる', 'btn-sm', close))
+
+    backdrop.appendChild(modal)
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) close()
+    })
+    parent.appendChild(backdrop)
+  }
+
+  private renderChatHistoryModal(parent: HTMLElement, s: GameState): void {
+    const backdrop = el('div', 'modal-backdrop')
+    const modal = el('div', 'modal-card')
+    const close = () => {
+      this.showChatHistoryModal = false
+      this.render()
+    }
+
+    modal.appendChild(el('div', 'phase-title', '💬 会話履歴'))
+    if (s.chat.length === 0) {
+      modal.appendChild(el('div', 'muted-note', 'まだ発言はありません。'))
+    } else {
+      for (const m of s.chat) {
+        const line = el('div', '')
+        line.appendChild(el('strong', '', `${m.playerName}: `))
+        line.appendChild(document.createTextNode(m.text))
+        modal.appendChild(line)
+      }
+    }
+    modal.appendChild(btn('閉じる', 'btn-sm', close))
+
+    backdrop.appendChild(modal)
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) close()
+    })
+    parent.appendChild(backdrop)
+  }
+
+  private renderInfoModal(parent: HTMLElement, info: { title: string; lines: string[] }): void {
+    const backdrop = el('div', 'modal-backdrop')
+    const modal = el('div', 'modal-card')
+    const close = () => {
+      this.infoModal = null
+      this.render()
+    }
+
+    modal.appendChild(el('div', 'phase-title', info.title))
+    for (const line of info.lines) {
+      modal.appendChild(el('div', '', line))
+    }
+    modal.appendChild(btn('閉じる', 'btn-sm', close))
+
+    backdrop.appendChild(modal)
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) close()
+    })
+    parent.appendChild(backdrop)
+  }
+
   private renderCardModal(parent: HTMLElement, s: GameState, me: PlayerState): void {
     const card = me.hand.find((c) => c.uid === this.selectedCardUid)
     if (!card) {
@@ -1278,7 +1395,7 @@ export class DriftwoodApp {
     const modal = el('div', 'modal-card')
 
     modal.appendChild(el('div', 'phase-title', `${def.icon} ${def.name}`))
-    modal.appendChild(el('span', 'pill', def.category === 'permanent' ? '永続装備' : def.category === 'resource' ? '資源カード' : def.category === 'useless' ? 'ハズレ（ブラフ）' : '特殊カード'))
+    modal.appendChild(el('span', 'tag', def.category === 'permanent' ? '永続装備' : def.category === 'resource' ? '資源カード' : def.category === 'useless' ? 'ハズレ（ブラフ）' : '特殊カード'))
     modal.appendChild(el('p', '', def.description))
 
     const closeModal = () => {
@@ -1343,7 +1460,6 @@ export class DriftwoodApp {
       }
     }
 
-    // Trade / Gift to another living player
     if (!me.sick && me.alive) {
       modal.appendChild(el('div', 'res-sub', '🤝 仲間に渡す（裏向き譲渡）：'))
       const gGrid = el('div', 'vote-grid')
@@ -1385,7 +1501,7 @@ export class DriftwoodApp {
     if (p.characterId) {
       const ch = CHAR_BY_ID[p.characterId]
       if (ch) {
-        modal.appendChild(el('div', 'pill pill-good', `${ch.icon} ${ch.name}`))
+        modal.appendChild(el('div', 'tag tag-good', `${ch.icon} ${ch.name}`))
         modal.appendChild(el('div', '', ch.description))
       }
     }
@@ -1394,11 +1510,10 @@ export class DriftwoodApp {
       modal.appendChild(el('div', 'res-sub', '装備中カード：'))
       for (const eq of p.equipped) {
         const d = CARD_BY_ID[eq.cardId]
-        if (d) modal.appendChild(el('div', 'pill pill-warn', `${d.icon} ${d.name}: ${d.shortText}`))
+        if (d) modal.appendChild(el('div', 'tag tag-warn', `${d.icon} ${d.name}: ${d.shortText}`))
       }
     }
 
-    // Show known hand cards (self, revealed, or peeked via Binoculars/Nosy)
     const peeked = s.knownEnemyHands?.[p.id]
     const visibleCards: CardInstance[] = p.hand.length > 0 ? p.hand : peeked ?? []
     if (visibleCards.length > 0) {
@@ -1406,18 +1521,17 @@ export class DriftwoodApp {
       const list = el('div', 'vote-grid')
       for (const vc of visibleCards) {
         const d = CARD_BY_ID[vc.cardId]
-        if (d) list.appendChild(el('span', 'pill', `${d.icon} ${d.name}`))
+        if (d) list.appendChild(el('span', 'tag', `${d.icon} ${d.name}`))
       }
       modal.appendChild(list)
     }
 
-    // Active character ability UI when inspecting self
     if (me && p.id === me.id && me.alive && !me.sick && me.characterId) {
       const ch = CHAR_BY_ID[me.characterId]
       if (ch && !(ch.oncePerGame && me.characterUsedOnce)) {
         if (me.characterId === 'magician' && me.hand.length >= 2) {
           modal.appendChild(el('div', 'res-sub', '🎩 手品師：手札2枚を資源+2に変換'))
-          const mRow = el('div', 'join-row')
+          const mRow = el('div', 'row-flex')
           mRow.appendChild(btn('水+2', 'btn-sm btn-primary', () => { close(); this.dispatchIntent({ type: 'USE_CHAR_ABILITY', arg: 'water' }) }))
           mRow.appendChild(btn('食料+2', 'btn-sm btn-blue', () => { close(); this.dispatchIntent({ type: 'USE_CHAR_ABILITY', arg: 'food' }) }))
           mRow.appendChild(btn('木材+2', 'btn-sm btn-amber', () => { close(); this.dispatchIntent({ type: 'USE_CHAR_ABILITY', arg: 'wood' }) }))
@@ -1484,7 +1598,7 @@ export class DriftwoodApp {
     } else {
       for (const c of peek.cards) {
         const d = CARD_BY_ID[c.cardId]
-        if (d) list.appendChild(el('span', 'pill', `${d.icon} ${d.name}`))
+        if (d) list.appendChild(el('span', 'tag', `${d.icon} ${d.name}`))
       }
       modal.appendChild(list)
     }
@@ -1498,7 +1612,7 @@ export class DriftwoodApp {
     const modal = el('div', 'modal-card')
     modal.appendChild(el('div', 'phase-title', '📜 島の記録（ログ）'))
     for (const entry of s.logs) {
-      const row = el('div', 'mode-desc', `[Day${entry.round}] ${entry.text}`)
+      const row = el('div', 'muted-note', `[Day${entry.round}] ${entry.text}`)
       if (entry.tone === 'danger') row.style.color = '#dc2626'
       else if (entry.tone === 'good') row.style.color = '#0f766e'
       modal.appendChild(row)
@@ -1524,7 +1638,7 @@ export class DriftwoodApp {
     const modal = el('div', 'modal-card')
     modal.appendChild(el('div', 'phase-title', '📖 ルール・図鑑'))
 
-    const tabs = el('div', 'join-row')
+    const tabs = el('div', 'row-flex')
     const addTab = (id: typeof this.guideTab, label: string) => {
       tabs.appendChild(
         btn(label, this.guideTab === id ? 'btn-sm btn-primary' : 'btn-sm', () => {
@@ -1533,8 +1647,8 @@ export class DriftwoodApp {
         })
       )
     }
-    addTab('rules', '基本ルール')
-    addTab('cards', `漂着品(${CARD_DEFS.length}種)`)
+    addTab('rules', '基本')
+    addTab('cards', `漂着品(${CARD_DEFS.length})`)
     addTab('chars', `キャラ(${CHARACTER_DEFS.length})`)
     addTab('events', `イベント(${EVENT_DEFS.length})`)
     modal.appendChild(tabs)
@@ -1547,18 +1661,18 @@ export class DriftwoodApp {
         '【伐採と毒ヘビ】伐採は安全に木+1。追加で1〜5玉引けばその分増えるが、黒玉(1/6)を引くと毒マヒになり翌日まで動けません。',
         '【投票と裏切り】手札はいつでも使用・譲渡可能。投票で最多票になっても、不足資源カードやほら貝、信号拳銃で助かることができます！',
       ]
-      for (const r of rules) modal.appendChild(el('div', 'mode-desc', r))
+      for (const r of rules) modal.appendChild(el('div', 'muted-note', r))
     } else if (this.guideTab === 'cards') {
       for (const c of CARD_DEFS) {
-        modal.appendChild(el('div', 'mode-desc', `${c.icon} ${c.name} (${c.count}枚/${c.set === 'base' ? '基本' : '拡張'}): ${c.description}`))
+        modal.appendChild(el('div', 'muted-note', `${c.icon} ${c.name} (${c.count}枚/${c.set === 'base' ? '基本' : '拡張'}): ${c.description}`))
       }
     } else if (this.guideTab === 'chars') {
       for (const ch of CHARACTER_DEFS) {
-        modal.appendChild(el('div', 'mode-desc', `${ch.icon} ${ch.name} (${ch.minPlayers}+人): ${ch.description}`))
+        modal.appendChild(el('div', 'muted-note', `${ch.icon} ${ch.name} (${ch.minPlayers}+人): ${ch.description}`))
       }
     } else {
       for (const ev of EVENT_DEFS) {
-        modal.appendChild(el('div', 'mode-desc', `[Lv.${ev.level}] ${ev.icon} ${ev.name}: ${ev.description}`))
+        modal.appendChild(el('div', 'muted-note', `[Lv.${ev.level}] ${ev.icon} ${ev.name}: ${ev.description}`))
       }
     }
 
@@ -1578,7 +1692,6 @@ export class DriftwoodApp {
     parent.appendChild(backdrop)
   }
 
-  // ===== Debug & Fast-Forward Helpers =====
   public getDebugCpuNames(): readonly string[] {
     return CPU_NAMES
   }

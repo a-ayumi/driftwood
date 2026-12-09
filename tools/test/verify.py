@@ -75,12 +75,51 @@ def main():
             page.wait_for_timeout(350)
             page.screenshot(path=os.path.join(SHOTS, "mobile_day.png"))
 
-            # Screenshot 4: Wood risk selection & action draw
-            page.locator("button.risk-pill", has_text="+2玉").click()
-            page.wait_for_timeout(150)
+            # Verify zero vertical overflow & sharp 0px corners on 6-player mobile play
+            layout_check = page.evaluate("""() => {
+                const doc = document.documentElement;
+                const shell = document.querySelector('.play-shell');
+                const body = document.querySelector('.play-body');
+                const els = [
+                    ...document.querySelectorAll('button, .player-tile, .hand-item, .res-cell, .section-block')
+                ].slice(0, 20);
+                const nonZeroRadii = els
+                    .map(e => ({ cls: e.className, r: getComputedStyle(e).borderRadius }))
+                    .filter(x => x.r !== '0px' && x.r !== '');
+                return {
+                    docOk: doc.scrollHeight <= doc.clientHeight + 1,
+                    shellOk: shell ? shell.scrollHeight <= shell.clientHeight + 1 : false,
+                    bodyOk: body ? body.scrollHeight <= body.clientHeight + 1 : false,
+                    docSizes: [doc.scrollHeight, doc.clientHeight],
+                    shellSizes: shell ? [shell.scrollHeight, shell.clientHeight] : null,
+                    bodySizes: body ? [body.scrollHeight, body.clientHeight] : null,
+                    nonZeroRadii,
+                };
+            }""")
+            print("MOBILE_6P_LAYOUT:", layout_check)
+            assert layout_check["docOk"] and layout_check["shellOk"] and layout_check["bodyOk"], f"Mobile 6p overflow: {layout_check}"
+            assert not layout_check["nonZeroRadii"], f"Rounded borders found: {layout_check['nonZeroRadii']}"
+
+            # Tap-to-reveal resource breakdown modal
+            page.locator(".res-cell").first.click()
+            page.wait_for_timeout(200)
+            res_modal_text = page.locator(".modal-card").inner_text()
+            assert "島の資源と脱出条件" in res_modal_text, f"Resource modal unexpected: {res_modal_text}"
+            modal_radius = page.evaluate("() => getComputedStyle(document.querySelector('.modal-card')).borderRadius")
+            assert modal_radius == "0px", f"Modal has rounded corners: {modal_radius}"
+            page.locator(".modal-card button", has_text="閉じる").click()
+            page.wait_for_timeout(200)
+
+            # Screenshot 4: Wood risk selection modal & action draw
             page.locator("button.action-btn", has_text="伐採").click()
-            page.wait_for_timeout(350)
+            page.wait_for_timeout(250)
+            page.locator(".modal-card button.risk-pill", has_text="+2玉").click()
+            page.wait_for_timeout(150)
             page.screenshot(path=os.path.join(SHOTS, "mobile_wood_risk.png"))
+            page.locator(".modal-card button", has_text="伐採を実行").click()
+            page.wait_for_timeout(350)
+            ball_draw = page.evaluate("() => window.__driftwood.state().lastBallDraw")
+            assert ball_draw is not None, "Wood action did not record ball draw!"
 
             # Screenshot 5: Voting crisis with storm weather
             page.evaluate("""() => {
@@ -107,6 +146,36 @@ def main():
             }""")
             page.wait_for_timeout(350)
             page.screenshot(path=os.path.join(SHOTS, "mobile_result.png"))
+
+            # Verify 12-player layout fits cleanly in 390x844 with zero vertical overflow
+            page.evaluate("""() => {
+                window.__driftwood.startQuickSolo(12, {
+                    useExpansionCards: true,
+                    useExpansionCharacters: true,
+                    useExpansionEvents: true,
+                });
+                const hs = window.__driftwood.app.hostSession;
+                hs.engine.state.phase = 'ACTION';
+                hs.engine.state.leaderIndex = 0;
+                hs.engine.state.currentActorIndex = 0;
+                hs.engine.state.players[0].actionsRemaining = 1;
+                hs.submitIntent(hs.hostId, { type: 'DISMISS_PEEK' });
+            }""")
+            page.wait_for_timeout(300)
+            layout_12p = page.evaluate("""() => {
+                const shell = document.querySelector('.play-shell');
+                const body = document.querySelector('.play-body');
+                const grid = document.querySelector('.players-grid');
+                return {
+                    hasManyClass: grid ? grid.classList.contains('many-players') : false,
+                    shellOk: shell ? shell.scrollHeight <= shell.clientHeight + 1 : false,
+                    bodyOk: body ? body.scrollHeight <= body.clientHeight + 1 : false,
+                    shellSizes: shell ? [shell.scrollHeight, shell.clientHeight] : null,
+                    bodySizes: body ? [body.scrollHeight, body.clientHeight] : null,
+                };
+            }""")
+            print("MOBILE_12P_LAYOUT:", layout_12p)
+            assert layout_12p["hasManyClass"] and layout_12p["shellOk"] and layout_12p["bodyOk"], f"Mobile 12p overflow: {layout_12p}"
             ctx.close()
 
             # 2. PC Desktop (1280x800)
@@ -160,10 +229,10 @@ def main():
             host_page.wait_for_timeout(700)
             guest_page.wait_for_timeout(500)
 
-            # Verify both tabs show Day 1
-            host_day = host_page.locator(".top-left .pill-good").inner_text()
-            guest_day = guest_page.locator(".top-left .pill-good").inner_text()
-            assert host_day == "Day 1" and guest_day == "Day 1", f"Day mismatch: {host_day} vs {guest_day}"
+            # Verify both tabs show Day1
+            host_day = host_page.locator(".top-left .tag-good").inner_text()
+            guest_day = guest_page.locator(".top-left .tag-good").inner_text()
+            assert host_day == "Day1" and guest_day == "Day1", f"Day mismatch: {host_day} vs {guest_day}"
 
             # Verify Host hand is hidden from Guest!
             privacy = guest_page.evaluate("""() => {
@@ -189,7 +258,7 @@ def main():
             host_page.locator(".chat-input-row input").fill("みんなで生き残ろう！")
             host_page.get_by_role("button", name="送信").click()
             guest_page.wait_for_timeout(350)
-            guest_chat = guest_page.locator(".chat-feed").inner_text()
+            guest_chat = guest_page.locator(".chat-latest-line").inner_text()
             assert "みんなで生き残ろう！" in guest_chat, f"Chat did not sync to guest: {guest_chat}"
 
             host_page.screenshot(path=os.path.join(SHOTS, "mobile_online_host.png"))
