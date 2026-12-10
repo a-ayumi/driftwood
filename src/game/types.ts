@@ -1,13 +1,16 @@
 import type { EventLevel } from '../data/events'
 
 export type GameMode = 'solo' | 'pass_and_play' | 'online'
+export type GameSpeed = 'slow' | 'normal' | 'fast'
 
 export type CpuPersonality =
-  | 'leader'
-  | 'selfish'
-  | 'gambler'
-  | 'paranoid'
+  | 'assassin'
+  | 'berserker'
+  | 'opportunist'
   | 'vengeful'
+  | 'paranoid'
+  | 'gambler'
+  | 'leader'
   | 'diplomat'
 
 export type Phase =
@@ -34,6 +37,7 @@ export interface GameOptions {
   useExpansionCharacters: boolean
   useExpansionEvents: boolean
   tournamentMode: 'cooperative' | 'solitary'
+  gameSpeed: GameSpeed
 }
 
 export interface DrawnBallResult {
@@ -233,3 +237,4 @@ export type ClientIntent =
   | { type: 'SEND_CHAT'; text: string }
   | { type: 'DISMISS_PEEK' }
   | { type: 'RESTART_MATCH' }
+  | { type: 'SET_GAME_SPEED'; speed: GameSpeed }

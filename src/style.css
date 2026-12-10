@@ -439,6 +439,44 @@ button, input, select {
   justify-content: center;
 }
 
+.lobby-player-chip.is-empty.is-addable {
+  width: 100%;
+  border: 1px dashed #cbd5e1;
+  cursor: pointer;
+  color: #475569;
+  font-family: inherit;
+}
+
+.lobby-player-chip.is-empty.is-addable:hover {
+  background: #fef3c7;
+  color: #92400e;
+  border-color: #d97706;
+}
+
+.lobby-player-chip.is-cpu-removable {
+  width: 100%;
+  border: none;
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+}
+
+.lobby-player-chip.is-cpu-removable:hover {
+  background: #fee2e2;
+}
+
+.cpu-remove-x {
+  font-size: 13px;
+  font-weight: 900;
+  color: #94a3b8;
+  padding: 0 2px;
+  flex-shrink: 0;
+}
+
+.lobby-player-chip.is-cpu-removable:hover .cpu-remove-x {
+  color: var(--crimson);
+}
+
 .lobby-player-chip .avatar-svg {
   width: 26px;
   height: 26px;
@@ -567,13 +605,18 @@ button, input, select {
 .top-right {
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
   flex-shrink: 0;
 }
 
 .top-right .btn-sm {
-  padding: 3px 5px;
+  padding: 2px 4px;
   font-size: 11px;
+}
+
+.top-right .btn-speed {
+  background: #f1f5f9;
+  font-weight: 900;
 }
 
 /* Resources Bar (Fixed height) */

@@ -48,6 +48,7 @@ function runSimulation(games = 20, players = 6, useExpansion = false): Simulatio
         useExpansionCharacters: useExpansion,
         useExpansionEvents: useExpansion,
         tournamentMode: 'cooperative',
+        gameSpeed: 'fast',
       },
     })
     // Convert host to CPU so simulation runs autonomously
@@ -111,6 +112,7 @@ declare global {
       forceShortage: (stage?: ShortageStage, waterVal?: number, foodVal?: number) => void
       setWeather: (rain: 0 | 1 | 2 | 3, isHurricane?: boolean) => void
       setQuality: (q: 'high' | 'low') => void
+      setGameSpeed: (speed: import('./game/types').GameSpeed) => void
       runSimulation: (games?: number, players?: number, useExpansion?: boolean) => SimulationReport
     }
   }
@@ -186,6 +188,11 @@ window.__driftwood = {
   },
   setQuality(q: 'high' | 'low') {
     app.setQuality(q)
+  },
+  setGameSpeed(speed: import('./game/types').GameSpeed) {
+    const hs = app.hostSession
+    if (!hs) return
+    hs.submitIntent(hs.hostId, { type: 'SET_GAME_SPEED', speed })
   },
   runSimulation,
 }

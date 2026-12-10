@@ -1,5 +1,14 @@
 import QRCode from 'qrcode'
-import { AVATARS, CPU_NAMES, QUICK_PHRASES, RESOURCE_MAX, WOOD_PER_RAFT } from '../data/constants'
+import {
+  AVATARS,
+  CPU_NAMES,
+  CPU_PERSONALITY_SPECS,
+  GAME_SPEED_ORDER,
+  GAME_SPEED_SPECS,
+  QUICK_PHRASES,
+  RESOURCE_MAX,
+  WOOD_PER_RAFT,
+} from '../data/constants'
 import { CARD_BY_ID, CARD_DEFS } from '../data/cards'
 import { CHAR_BY_ID, CHARACTER_DEFS } from '../data/characters'
 import { EVENT_BY_ID, EVENT_DEFS } from '../data/events'
@@ -9,6 +18,7 @@ import type {
   ClientIntent,
   GameMode,
   GameOptions,
+  GameSpeed,
   GameState,
   PlayerState,
   VisualEffectEvent,
@@ -256,11 +266,12 @@ export class DriftwoodApp {
       if (this.fxTimer !== null) {
         window.clearTimeout(this.fxTimer)
       }
+      const speedSpec = GAME_SPEED_SPECS[st.options.gameSpeed ?? 'normal'] ?? GAME_SPEED_SPECS.normal
       this.fxTimer = window.setTimeout(() => {
         this.fxTimer = null
         this.activeEffect = null
         this.render()
-      }, 2400)
+      }, speedSpec.cutinDurationMs)
     }
     if (snd) sound.play(snd)
     this.render()
@@ -468,7 +479,7 @@ export class DriftwoodApp {
           title: '🌐 オンライン対戦について',
           lines: [
             'テーブル中央の共有画面は不要！各自のスマホに島全体と秘密の手札が表示されます。',
-            '部屋を作ってQRコードや招待URLを共有し、足りない人数は+CPUで補充できます。',
+            '部屋を作ってQRコードや招待URLを共有し、空き枠タップでCPUを補充できます。',
           ],
         }
         this.render()
@@ -585,42 +596,59 @@ export class DriftwoodApp {
     const pHead = el('div', 'phase-head')
     pHead.appendChild(el('div', 'phase-title', `参加メンバー (${s.players.length}/12人)`))
     if (isHost) {
-      const addBtns = el('div', 'top-right')
-      addBtns.appendChild(
-        btn('+CPU', 'btn-sm btn-amber', () => this.dispatchIntent({ type: 'ADD_CPU', count: 1 }), s.players.length >= 12)
-      )
-      if (s.mode === 'solo') {
-        addBtns.appendChild(
-          btn('6人化', 'btn-sm', () => {
-            const need = Math.max(0, 6 - s.players.length)
-            if (need > 0) this.dispatchIntent({ type: 'ADD_CPU', count: need })
-          }, s.players.length >= 6)
-        )
-      }
-      pHead.appendChild(addBtns)
+      pHead.appendChild(el('span', 'res-sub', '枠タップでCPU増減'))
     }
     pHeadSec.appendChild(pHead)
     rosterBox.appendChild(pHeadSec)
 
     const pGrid = el('div', 'lobby-players-grid')
     for (const p of s.players) {
-      const chip = el('div', 'lobby-player-chip')
-      chip.appendChild(createAvatarSvg(p.avatarId, 'happy'))
-      const info = el('div')
-      info.style.flex = '1'
-      info.style.minWidth = '0'
-      info.appendChild(el('div', 'player-name', p.name))
-      info.appendChild(el('div', 'res-sub', p.isHost ? '👑親' : p.isCpu ? '🤖CPU' : '🧑人間'))
-      chip.appendChild(info)
-      if (isHost && !p.isHost) {
-        chip.appendChild(btn('×', 'btn-sm', () => this.dispatchIntent({ type: 'REMOVE_PLAYER', targetId: p.id })))
+      const pSpec = p.personality ? CPU_PERSONALITY_SPECS[p.personality] : undefined
+      const roleLabel = p.isHost ? '👑親' : p.isCpu ? (pSpec ? `${pSpec.icon}${pSpec.label}` : '🤖CPU') : '🧑人間'
+      if (isHost && p.isCpu) {
+        const chip = el('button', 'lobby-player-chip is-cpu-removable')
+        chip.type = 'button'
+        chip.appendChild(createAvatarSvg(p.avatarId, 'happy'))
+        const info = el('div')
+        info.style.flex = '1'
+        info.style.minWidth = '0'
+        info.appendChild(el('div', 'player-name', p.name))
+        info.appendChild(el('div', 'res-sub', roleLabel))
+        chip.appendChild(info)
+        chip.appendChild(el('span', 'cpu-remove-x', '×'))
+        chip.addEventListener('click', () => {
+          this.dispatchIntent({ type: 'REMOVE_PLAYER', targetId: p.id })
+        })
+        pGrid.appendChild(chip)
+      } else {
+        const chip = el('div', 'lobby-player-chip')
+        chip.appendChild(createAvatarSvg(p.avatarId, 'happy'))
+        const info = el('div')
+        info.style.flex = '1'
+        info.style.minWidth = '0'
+        info.appendChild(el('div', 'player-name', p.name))
+        info.appendChild(el('div', 'res-sub', roleLabel))
+        chip.appendChild(info)
+        if (isHost && !p.isHost && !p.isCpu) {
+          chip.appendChild(btn('×', 'btn-sm', () => this.dispatchIntent({ type: 'REMOVE_PLAYER', targetId: p.id })))
+        }
+        pGrid.appendChild(chip)
       }
-      pGrid.appendChild(chip)
     }
     for (let i = s.players.length; i < 12; i++) {
-      const emptyChip = el('div', 'lobby-player-chip is-empty')
-      emptyChip.appendChild(el('span', '', `#${i + 1} 空き`))
-      pGrid.appendChild(emptyChip)
+      if (isHost) {
+        const emptyBtn = el('button', 'lobby-player-chip is-empty is-addable')
+        emptyBtn.type = 'button'
+        emptyBtn.appendChild(el('span', '', `＋ #${i + 1} 空き`))
+        emptyBtn.addEventListener('click', () => {
+          this.dispatchIntent({ type: 'ADD_CPU', count: 1 })
+        })
+        pGrid.appendChild(emptyBtn)
+      } else {
+        const emptyChip = el('div', 'lobby-player-chip is-empty')
+        emptyChip.appendChild(el('span', '', `#${i + 1} 空き`))
+        pGrid.appendChild(emptyChip)
+      }
     }
     rosterBox.appendChild(pGrid)
     wrap.appendChild(rosterBox)
@@ -682,6 +710,24 @@ export class DriftwoodApp {
       )
     )
     tList.appendChild(tourRow)
+
+    const curSpeed: GameSpeed = s.options.gameSpeed ?? 'normal'
+    const speedSpec = GAME_SPEED_SPECS[curSpeed] ?? GAME_SPEED_SPECS.normal
+    const speedRow = el('div', 'toggle-row')
+    speedRow.appendChild(el('span', '', 'ゲーム速度'))
+    speedRow.appendChild(
+      btn(
+        speedSpec.label,
+        'btn-sm btn-speed',
+        () => {
+          const idx = GAME_SPEED_ORDER.indexOf(curSpeed)
+          const next = GAME_SPEED_ORDER[(idx + 1) % GAME_SPEED_ORDER.length]!
+          this.dispatchIntent({ type: 'SET_GAME_SPEED', speed: next })
+        },
+        !isHost
+      )
+    )
+    tList.appendChild(speedRow)
     wrap.appendChild(tList)
 
     const foot = el('div', 'lobby-footer')
@@ -752,6 +798,21 @@ export class DriftwoodApp {
     top.appendChild(tLeft)
 
     const tRight = el('div', 'top-right')
+    const curSpeed: GameSpeed = s.options.gameSpeed ?? 'normal'
+    const speedSpec = GAME_SPEED_SPECS[curSpeed] ?? GAME_SPEED_SPECS.normal
+    tRight.appendChild(
+      btn(
+        speedSpec.shortLabel,
+        'btn-sm btn-speed',
+        () => {
+          const idx = GAME_SPEED_ORDER.indexOf(curSpeed)
+          const next = GAME_SPEED_ORDER[(idx + 1) % GAME_SPEED_ORDER.length]!
+          this.dispatchIntent({ type: 'SET_GAME_SPEED', speed: next })
+          this.showToast(`速度：${GAME_SPEED_SPECS[next].label}`)
+        },
+        s.mode === 'online' && !me?.isHost
+      )
+    )
     tRight.appendChild(
       btn(this.quality === 'high' ? '✨高' : '⚡低', 'btn-sm', () => {
         this.setQuality(this.quality === 'high' ? 'low' : 'high')
@@ -1601,6 +1662,15 @@ export class DriftwoodApp {
     }
 
     modal.appendChild(el('div', 'phase-title', `${p.name} の情報`))
+    if (p.isCpu && p.personality) {
+      const pSpec = CPU_PERSONALITY_SPECS[p.personality]
+      if (pSpec) {
+        modal.appendChild(
+          el('div', `tag ${pSpec.isAggressive ? 'tag-danger' : ''}`, `性格：${pSpec.icon} ${pSpec.label}`)
+        )
+        modal.appendChild(el('div', 'muted-note', pSpec.description))
+      }
+    }
     if (p.characterId) {
       const ch = CHAR_BY_ID[p.characterId]
       if (ch) {

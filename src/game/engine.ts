@@ -2,6 +2,7 @@ import {
   AVATARS,
   BAG_BALLS,
   CPU_NAMES,
+  CPU_PERSONALITY_POOL,
   DEFAULT_MAX_LOG,
   INITIAL_RESOURCES,
   MAX_PLAYERS,
@@ -30,15 +31,6 @@ import type {
   VisualEffectEvent,
   WeatherCardState,
 } from './types'
-
-const PERSONALITIES: readonly CpuPersonality[] = [
-  'leader',
-  'diplomat',
-  'gambler',
-  'selfish',
-  'paranoid',
-  'vengeful',
-]
 
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0
@@ -97,6 +89,7 @@ export class GameEngine {
         useExpansionCharacters: params.options?.useExpansionCharacters ?? false,
         useExpansionEvents: params.options?.useExpansionEvents ?? false,
         tournamentMode: params.options?.tournamentMode ?? 'cooperative',
+        gameSpeed: params.options?.gameSpeed ?? 'normal',
       },
       players: [
         this.makePlayer({
@@ -288,7 +281,8 @@ export class GameEngine {
       const freeAvatar = AVATARS.find((a) => !usedAvatars.has(a.id))
       const avatarId = freeAvatar ? freeAvatar.id : this.state.players.length % AVATARS.length
       const baseName = CPU_NAMES.find((n) => !usedNames.has(n)) ?? `CPU-${this.state.players.length + 1}`
-      const personality = PERSONALITIES[Math.floor(this.rand() * PERSONALITIES.length)]!
+      const personality =
+        CPU_PERSONALITY_POOL[Math.floor(this.rand() * CPU_PERSONALITY_POOL.length)]!
       this.state.players.push(
         this.makePlayer({
           id: this.nextUid('cpu'),
@@ -625,6 +619,9 @@ export class GameEngine {
         return this.startGame()
       case 'UPDATE_OPTIONS':
         this.updateOptions(intent.options)
+        return { ok: true, sound: 'click' }
+      case 'SET_GAME_SPEED':
+        this.state.options = { ...this.state.options, gameSpeed: intent.speed }
         return { ok: true, sound: 'click' }
       case 'ADD_CPU':
         return this.addCpuPlayers(intent.count ?? 1)

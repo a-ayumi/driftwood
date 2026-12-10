@@ -70,12 +70,34 @@ def main():
             assert title_check["footerClearance"] is not None and title_check["footerClearance"] >= 20, f"Title footer too close to bottom edge: {title_check}"
             page.screenshot(path=os.path.join(SHOTS, "mobile_title.png"))
 
-            # Screenshot 2: Mobile Online Lobby with QR + safe-edge & zero-scroll check
+            # Screenshot 2: Mobile Online Lobby with QR + slot-tap CPU add/remove + speed cycle + safe-edge check
             page.get_by_text("同一ブラウザテスト").click()
             page.wait_for_timeout(350)
-            page.get_by_text("+CPU").click()
-            page.get_by_text("+CPU").click()
-            page.wait_for_timeout(350)
+            assert page.get_by_role("button", name="+CPU").count() == 0, "Legacy +CPU button still present!"
+            assert page.get_by_role("button", name="6人化").count() == 0, "Legacy 6人化 button still present!"
+
+            page.locator(".lobby-player-chip.is-empty").first.click()
+            page.wait_for_timeout(120)
+            page.locator(".lobby-player-chip.is-empty").first.click()
+            page.wait_for_timeout(120)
+            assert len(page.evaluate("() => window.__driftwood.state().players")) == 3, "Slot-tap add failed!"
+
+            page.locator(".lobby-player-chip.is-cpu-removable").first.click()
+            page.wait_for_timeout(120)
+            assert len(page.evaluate("() => window.__driftwood.state().players")) == 2, "CPU chip tap remove failed!"
+
+            page.locator(".lobby-player-chip.is-empty").first.click()
+            page.wait_for_timeout(200)
+            assert len(page.evaluate("() => window.__driftwood.state().players")) == 3, "Slot-tap re-add failed!"
+
+            speed_seq = []
+            for _ in range(3):
+                page.locator(".toggle-row button.btn-speed").click()
+                page.wait_for_timeout(80)
+                speed_seq.append(page.evaluate("() => window.__driftwood.state().options.gameSpeed"))
+            print("LOBBY_SPEED_SEQ:", speed_seq)
+            assert speed_seq == ["fast", "slow", "normal"], f"Unexpected Lobby speed sequence: {speed_seq}"
+
             qr_present = page.evaluate("() => { const c = document.querySelector('.qr-box canvas'); return Boolean(c && c.width > 0); }")
             assert qr_present, "QR canvas did not render!"
             lobby_check = page.evaluate("""() => {
@@ -84,12 +106,15 @@ def main():
                 const footBtn = document.querySelector('.lobby-footer button');
                 const tr = topBtn ? topBtn.getBoundingClientRect() : null;
                 const fr = footBtn ? footBtn.getBoundingClientRect() : null;
+                const cpuChips = [...document.querySelectorAll('.lobby-player-chip.is-cpu-removable')];
+                const cpuRoleLabels = cpuChips.map(c => c.querySelector('.res-sub')?.textContent || '');
                 return {
                     docOk: doc.scrollHeight <= doc.clientHeight + 1,
                     sizes: [doc.scrollHeight, doc.clientHeight],
                     topBtnTop: tr ? tr.top : null,
                     footerClearance: fr ? (844 - fr.bottom) : null,
                     hasDeadVoiceToggle: document.body.innerText.includes('死者の声'),
+                    cpuRoleLabels,
                 };
             }""")
             print("LOBBY_CHECK:", lobby_check)
@@ -97,6 +122,7 @@ def main():
             assert lobby_check["topBtnTop"] is not None and lobby_check["topBtnTop"] >= 38, f"Lobby topbar too close to top: {lobby_check}"
             assert lobby_check["footerClearance"] is not None and lobby_check["footerClearance"] >= 20, f"Lobby footer too close to bottom: {lobby_check}"
             assert not lobby_check["hasDeadVoiceToggle"], f"Dead voices toggle still present: {lobby_check}"
+            assert len(lobby_check["cpuRoleLabels"]) == 2 and all(x and '🤖CPU' not in x for x in lobby_check["cpuRoleLabels"]), f"Personality labels missing: {lobby_check}"
             page.screenshot(path=os.path.join(SHOTS, "mobile_lobby_qr.png"))
 
             # Start Quick Solo 6-player (with expansion characters enabled to test visual richness)
@@ -186,6 +212,32 @@ def main():
             assert layout_check["handCardCount"] >= 4 and layout_check["clippedCardCount"] == 0, f"Hand cards clipped horizontally: {layout_check}"
 
             snap_state1 = page.evaluate(snap_js)
+
+            # Verify top-bar speed toggle button & zero horizontal wrap/clipping + CPU inspect personality
+            top_fit = page.evaluate("""() => {
+                const topLeft = document.querySelector('.top-left');
+                const topRight = document.querySelector('.top-right');
+                const trRect = topRight ? topRight.getBoundingClientRect() : null;
+                const tlRect = topLeft ? topLeft.getBoundingClientRect() : null;
+                return {
+                    topRightRight: trRect ? Math.round(trRect.right * 10) / 10 : null,
+                    topLeftWidth: tlRect ? Math.round(tlRect.width * 10) / 10 : null,
+                };
+            }""")
+            print("TOP_BAR_FIT:", top_fit)
+            assert top_fit["topRightRight"] is not None and top_fit["topRightRight"] <= 390, f"Top-right clipped: {top_fit}"
+            assert top_fit["topLeftWidth"] is not None and top_fit["topLeftWidth"] >= 90, f"Top-left squeezed: {top_fit}"
+
+            play_speed_seq = []
+            for _ in range(3):
+                page.locator(".top-right .btn-speed").click()
+                page.wait_for_timeout(80)
+                play_speed_seq.append(page.evaluate("() => window.__driftwood.state().options.gameSpeed"))
+            print("PLAY_SPEED_SEQ:", play_speed_seq)
+            assert play_speed_seq == ["fast", "slow", "normal"], f"Play speed button cycle failed: {play_speed_seq}"
+            snap_after_speed = page.evaluate(snap_js)
+            for key in ["res", "grid", "phase", "hand", "chat"]:
+                assert abs(snap_after_speed[key] - snap_state1[key]) <= 1.0, f"Speed toggle shifted '{key}': {snap_state1} -> {snap_after_speed}"
 
             # Tap-to-reveal resource breakdown modal
             page.locator(".res-cell").first.click()
@@ -561,9 +613,10 @@ def main():
             guest_page.get_by_role("button", name="参加する").click()
             guest_page.wait_for_timeout(450)
 
-            # Host adds 2 CPUs and starts
-            host_page.get_by_text("+CPU").click()
-            host_page.get_by_text("+CPU").click()
+            # Host adds 2 CPUs via slot-tap and starts
+            host_page.locator(".lobby-player-chip.is-empty").first.click()
+            host_page.wait_for_timeout(120)
+            host_page.locator(".lobby-player-chip.is-empty").first.click()
             host_page.wait_for_timeout(200)
             host_page.get_by_role("button", name="サバイバル開始！").click()
             host_page.wait_for_timeout(700)

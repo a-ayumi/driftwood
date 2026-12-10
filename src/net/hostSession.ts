@@ -1,4 +1,4 @@
-import { CPU_THINK_DELAY_MS } from '../data/constants'
+import { GAME_SPEED_SPECS } from '../data/constants'
 import { CpuBrain } from '../game/cpu'
 import { GameEngine } from '../game/engine'
 import type { ClientIntent, GameMode, GameOptions, GameState } from '../game/types'
@@ -24,6 +24,7 @@ export class HostSession {
   private readonly guestPeerIds = new Map<string, string>() // senderId -> peerId
   private readonly listener: SessionListener
   private cpuTimer: number | null = null
+  private lastScheduledEffectId: string | null = null
 
   constructor(params: {
     mode: GameMode
@@ -84,13 +85,14 @@ export class HostSession {
     }
 
     if (msg.type === 'INTENT') {
-      // Only host can START_GAME, UPDATE_OPTIONS, ADD_CPU, REMOVE_PLAYER, RESTART_MATCH
+      // Only host can START_GAME, UPDATE_OPTIONS, ADD_CPU, REMOVE_PLAYER, RESTART_MATCH, SET_GAME_SPEED
       const hostOnly = new Set<ClientIntent['type']>([
         'START_GAME',
         'UPDATE_OPTIONS',
         'ADD_CPU',
         'REMOVE_PLAYER',
         'RESTART_MATCH',
+        'SET_GAME_SPEED',
       ])
       if (hostOnly.has(msg.intent.type) && msg.senderId !== this.hostId) {
         this.transport?.sendToGuest(fromPeerId, {
@@ -106,6 +108,7 @@ export class HostSession {
   public submitIntent(actorId: string, intent: ClientIntent, replyPeerId?: string): void {
     if (intent.type === 'START_GAME' || intent.type === 'RESTART_MATCH') {
       this.cpu.reset()
+      this.lastScheduledEffectId = null
     }
     const res = this.engine.applyIntent(actorId, intent)
     if (!res.ok) {
@@ -146,6 +149,16 @@ export class HostSession {
     const phase = this.engine.state.phase
     if (phase === 'LOBBY' || phase === 'GAME_OVER') return
 
+    const spec = GAME_SPEED_SPECS[this.engine.state.options.gameSpeed ?? 'normal'] ?? GAME_SPEED_SPECS.normal
+    const fx = this.engine.state.lastEffect
+    let delay = spec.cpuStepMs
+    if (fx && fx.id !== this.lastScheduledEffectId) {
+      this.lastScheduledEffectId = fx.id
+      delay = Math.max(delay, spec.eventHoldMs)
+    } else if (phase === 'ROUND_EVENT') {
+      delay = Math.max(delay, spec.eventHoldMs)
+    }
+
     this.cpuTimer = window.setTimeout(() => {
       this.cpuTimer = null
       const stepped = this.cpu.step(this.engine)
@@ -153,7 +166,7 @@ export class HostSession {
         this.emitAll(undefined)
         this.scheduleCpuIfNeeded()
       }
-    }, CPU_THINK_DELAY_MS)
+    }, delay)
   }
 
   public destroy(): void {
