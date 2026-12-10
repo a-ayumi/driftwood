@@ -204,7 +204,7 @@ button, input, select {
 .title-header {
   background: #0f172a;
   color: #ffffff;
-  padding: max(calc(env(safe-area-inset-top, 0px) + 10px), 34px) 14px 10px;
+  padding: max(calc(env(safe-area-inset-top, 0px) + 12px), 42px) 14px 10px;
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -368,7 +368,7 @@ button, input, select {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: max(calc(env(safe-area-inset-top, 0px) + 8px), 34px) 10px 6px;
+  padding: max(calc(env(safe-area-inset-top, 0px) + 10px), 40px) 10px 6px;
   border-bottom: 1px solid var(--line);
   background: var(--surface-alt);
   flex-shrink: 0;
@@ -512,13 +512,13 @@ button, input, select {
 /* Island Diorama sits at y=0 on mobile so sky handles top blur/notch smoothly */
 .island-canvas-box {
   position: relative;
-  height: calc(96px + env(safe-area-inset-top, 0px));
+  height: calc(114px + env(safe-area-inset-top, 0px));
   border-bottom: 1px solid var(--line-strong);
   flex-shrink: 0;
 }
 
 .is-many .island-canvas-box {
-  height: calc(68px + env(safe-area-inset-top, 0px));
+  height: calc(88px + env(safe-area-inset-top, 0px));
 }
 
 .island-canvas {
@@ -535,8 +535,9 @@ button, input, select {
   gap: 4px;
   padding: 4px 6px;
   height: 34px;
-  background: var(--surface-alt);
-  border-bottom: 1px solid var(--line-strong);
+  background: #ffffff;
+  color: #0f172a;
+  border-bottom: 2px solid var(--line-strong);
   flex-shrink: 0;
   overflow: hidden;
 }
@@ -716,6 +717,16 @@ button, input, select {
 .player-tile.is-accused {
   background: var(--crimson-soft);
   box-shadow: inset 3px 0 0 var(--crimson);
+}
+
+.player-tile.is-fx-actor {
+  background: #fef3c7;
+  box-shadow: inset 0 0 0 2px #d97706;
+}
+
+.player-tile.is-fx-target {
+  background: #fee2e2;
+  box-shadow: inset 0 0 0 2px #dc2626;
 }
 
 .player-top {
@@ -1036,7 +1047,7 @@ button, input, select {
 
 /* Compact Chat Bar Pinned to Bottom (with safe bottom edge clearance) */
 .chat-bar {
-  padding: 5px 8px max(calc(env(safe-area-inset-bottom, 0px) + 6px), 24px);
+  padding: 5px 8px max(calc(env(safe-area-inset-bottom, 0px) + 8px), 26px);
   background: var(--surface);
   border-top: 1px solid var(--line-strong);
   display: flex;
@@ -1046,7 +1057,7 @@ button, input, select {
 }
 
 .is-many .chat-bar {
-  padding: 4px 8px max(calc(env(safe-area-inset-bottom, 0px) + 6px), 22px);
+  padding: 4px 8px max(calc(env(safe-area-inset-bottom, 0px) + 8px), 24px);
   gap: 3px;
 }
 
@@ -1136,6 +1147,110 @@ button, input, select {
   white-space: nowrap;
 }
 
+/* Visual Effect Cut-In Overlay (Zero Layout Shift, Sharp 0px Corners) */
+.fx-cutin {
+  position: fixed;
+  top: calc(118px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(366px, calc(100vw - 20px));
+  z-index: 35;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  background: #0f172a;
+  color: #f8fafc;
+  border: 2px solid #94a3b8;
+  border-left-width: 6px;
+  box-shadow: 4px 4px 0 rgba(15, 23, 42, 0.42);
+  animation: fxPopIn 0.22s ease-out;
+}
+
+.is-many .fx-cutin {
+  top: calc(92px + env(safe-area-inset-top, 0px));
+}
+
+.is-low-quality .fx-cutin {
+  animation: none;
+}
+
+@keyframes fxPopIn {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -8px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+.fx-icon {
+  font-size: 22px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.fx-body {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.fx-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.fx-badge {
+  display: inline-block;
+  padding: 1px 5px;
+  font-size: 10px;
+  font-weight: 900;
+  background: #475569;
+  color: #ffffff;
+  flex-shrink: 0;
+}
+
+.fx-title {
+  font-size: 12px;
+  font-weight: 900;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fx-detail {
+  font-size: 11px;
+  font-weight: 700;
+  color: #e2e8f0;
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.fx-cutin.fx-event { border-color: #a855f7; }
+.fx-cutin.fx-event .fx-badge { background: #9333ea; }
+.fx-cutin.fx-ability { border-color: #0ea5e9; }
+.fx-cutin.fx-ability .fx-badge { background: #0284c7; }
+.fx-cutin.fx-card { border-color: #f59e0b; }
+.fx-cutin.fx-card .fx-badge { background: #d97706; }
+.fx-cutin.fx-equip { border-color: #10b981; }
+.fx-cutin.fx-equip .fx-badge { background: #059669; }
+.fx-cutin.fx-gun { border-color: #ef4444; }
+.fx-cutin.fx-gun .fx-badge { background: #dc2626; }
+.fx-cutin.fx-shield { border-color: #14b8a6; }
+.fx-cutin.fx-shield .fx-badge { background: #0d9488; }
+
 /* ===== PC Desktop 2-Column Balanced Fill (>= 900px) ===== */
 @media (min-width: 900px) {
   .app-root {
@@ -1157,6 +1272,11 @@ button, input, select {
 
   .modal-backdrop {
     padding: 12px;
+  }
+
+  .fx-cutin,
+  .is-many .fx-cutin {
+    top: 56px;
   }
 
   .play-body {

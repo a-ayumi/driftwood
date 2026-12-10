@@ -66,7 +66,7 @@ def main():
             print("TITLE_CHECK:", title_check)
             assert title_check["docOk"], f"Title scroll overflow: {title_check}"
             assert title_check["avatarNoOverlap"], f"Avatar hint overlaps SVG: {title_check}"
-            assert title_check["logoTop"] is not None and title_check["logoTop"] >= 28, f"Title too close to top edge: {title_check}"
+            assert title_check["logoTop"] is not None and title_check["logoTop"] >= 38, f"Title too close to top edge: {title_check}"
             assert title_check["footerClearance"] is not None and title_check["footerClearance"] >= 20, f"Title footer too close to bottom edge: {title_check}"
             page.screenshot(path=os.path.join(SHOTS, "mobile_title.png"))
 
@@ -93,7 +93,7 @@ def main():
             }""")
             print("LOBBY_CHECK:", lobby_check)
             assert lobby_check["docOk"], f"Lobby overflow: {lobby_check}"
-            assert lobby_check["topBtnTop"] is not None and lobby_check["topBtnTop"] >= 28, f"Lobby topbar too close to top: {lobby_check}"
+            assert lobby_check["topBtnTop"] is not None and lobby_check["topBtnTop"] >= 38, f"Lobby topbar too close to top: {lobby_check}"
             assert lobby_check["footerClearance"] is not None and lobby_check["footerClearance"] >= 20, f"Lobby footer too close to bottom: {lobby_check}"
             page.screenshot(path=os.path.join(SHOTS, "mobile_lobby_qr.png"))
 
@@ -110,6 +110,14 @@ def main():
                 hs.engine.state.currentActorIndex = 0;
                 hs.engine.state.players[0].actionsRemaining = 1;
                 hs.engine.state.players[0].sick = false;
+                hs.engine.state.water = 10;
+                hs.engine.state.food = 10;
+                hs.engine.state.wood = 3;
+                hs.engine.state.rafts = 2;
+                hs.engine.state.players[0].equipped.push({ uid: 'demo_axe', cardId: 'hand_axe' });
+                hs.engine.state.players[1].equipped.push({ uid: 'demo_rod', cardId: 'bamboo_rod' });
+                hs.engine.state.players[2].equipped.push({ uid: 'demo_gun', cardId: 'flare_gun' });
+                hs.engine.state.players[3].hasBulletproofVest = true;
                 hs.submitIntent(hs.hostId, { type: 'DISMISS_PEEK' });
             }""")
             page.wait_for_timeout(350)
@@ -158,7 +166,7 @@ def main():
                     docOk: doc.scrollHeight <= doc.clientHeight + 1,
                     shellOk: shell ? shell.scrollHeight <= shell.clientHeight + 1 : false,
                     bodyOk: body ? body.scrollHeight <= body.clientHeight + 1 : false,
-                    topBelowCanvas: Boolean(canvasRect && topRect && topRect.top >= canvasRect.bottom - 1 && topRect.top >= 85),
+                    topBelowCanvas: Boolean(canvasRect && topRect && topRect.top >= canvasRect.bottom - 1 && topRect.top >= 105),
                     topBarTop: topRect ? topRect.top : null,
                     chatBottomClearance: rowRect ? (844 - rowRect.bottom) : null,
                     handChatGap: (handRect && chatRect) ? Math.abs(chatRect.top - handRect.bottom) : null,
@@ -170,8 +178,8 @@ def main():
             print("MOBILE_6P_LAYOUT:", layout_check)
             assert layout_check["docOk"] and layout_check["shellOk"] and layout_check["bodyOk"], f"Mobile 6p overflow: {layout_check}"
             assert not layout_check["nonZeroRadii"], f"Rounded borders found: {layout_check['nonZeroRadii']}"
-            assert layout_check["topBelowCanvas"], f"Top bar should sit >=85px below canvas: {layout_check}"
-            assert layout_check["chatBottomClearance"] is not None and layout_check["chatBottomClearance"] >= 20, f"Chat input too close to bottom edge: {layout_check}"
+            assert layout_check["topBelowCanvas"], f"Top bar should sit >=105px below canvas: {layout_check}"
+            assert layout_check["chatBottomClearance"] is not None and layout_check["chatBottomClearance"] >= 24, f"Chat input too close to bottom edge: {layout_check}"
             assert layout_check["handChatGap"] is not None and layout_check["handChatGap"] <= 2, f"Gap between hand and chat: {layout_check}"
             assert layout_check["handCardCount"] >= 4 and layout_check["clippedCardCount"] == 0, f"Hand cards clipped horizontally: {layout_check}"
 
@@ -299,21 +307,98 @@ def main():
             assert result_check["panelChatGap"] is not None and result_check["panelChatGap"] <= 2, f"Gap between GAME_OVER panel and chat: {result_check}"
             page.screenshot(path=os.path.join(SHOTS, "mobile_result.png"))
 
-            # Verify 12-player ACTION and VOTING fit cleanly in 390x844 with zero vertical overflow + capture mobile_12p.png
+            # Verify Food/Water Skip + Special Card Effect Cut-In + Actor/Target Tile Highlights
             page.evaluate("""() => {
+                window.__driftwood.startQuickSolo(6, {
+                    useExpansionCards: true,
+                    useExpansionCharacters: true,
+                    useExpansionEvents: false,
+                });
+                const hs = window.__driftwood.app.hostSession;
+                hs.engine.state.phase = 'ACTION';
+                hs.engine.state.leaderIndex = 0;
+                hs.engine.state.currentActorIndex = 0;
+                hs.engine.state.players[0].sick = false;
+                hs.engine.state.players[0].actionsRemaining = 1;
+                hs.engine.state.lastEffect = null;
+                if (hs.engine.state.players[1].hand.length === 0) {
+                    hs.engine.state.players[1].hand.push({ uid: 'fx_target_card', cardId: 'water_bottle' });
+                    hs.engine.state.players[1].handCount = 1;
+                }
+                hs.engine.state.players[0].hand.push(
+                    { uid: 'fx_biscuit', cardId: 'biscuit' },
+                    { uid: 'fx_sleep', cardId: 'sleep_herb' }
+                );
+                hs.engine.state.players[0].handCount = hs.engine.state.players[0].hand.length;
+                hs.submitIntent(hs.hostId, { type: 'DISMISS_PEEK' });
+            }""")
+            page.wait_for_timeout(200)
+            fx_snap_before = page.evaluate(snap_js)
+
+            page.evaluate("""() => {
+                const hs = window.__driftwood.app.hostSession;
+                hs.submitIntent(hs.hostId, { type: 'PLAY_CARD', cardUid: 'fx_biscuit' });
+            }""")
+            page.wait_for_timeout(150)
+            food_skip = page.evaluate("""() => ({
+                lastEffect: window.__driftwood.state().lastEffect,
+                hasCutin: Boolean(document.querySelector('.fx-cutin')),
+            })""")
+            print("FX_FOOD_SKIP:", food_skip)
+            assert food_skip["lastEffect"] is None and not food_skip["hasCutin"], f"Plain food should not trigger cut-in: {food_skip}"
+
+            page.evaluate("""() => {
+                const hs = window.__driftwood.app.hostSession;
+                hs.submitIntent(hs.hostId, {
+                    type: 'PLAY_CARD',
+                    cardUid: 'fx_sleep',
+                    targetId: hs.engine.state.players[1].id,
+                });
+            }""")
+            page.wait_for_timeout(200)
+            fx_check = page.evaluate("""() => {
+                const cutin = document.querySelector('.fx-cutin');
+                const badge = document.querySelector('.fx-cutin .fx-badge');
+                const detail = document.querySelector('.fx-cutin .fx-detail');
+                const actors = document.querySelectorAll('.player-tile.is-fx-actor').length;
+                const targets = document.querySelectorAll('.player-tile.is-fx-target').length;
+                return {
+                    present: Boolean(cutin),
+                    radius: cutin ? getComputedStyle(cutin).borderRadius : null,
+                    badge: badge ? badge.textContent : '',
+                    detail: detail ? detail.textContent : '',
+                    actors,
+                    targets,
+                };
+            }""")
+            fx_snap_after = page.evaluate(snap_js)
+            print("FX_CUTIN_CHECK:", fx_check)
+            assert fx_check["present"] and fx_check["badge"] and fx_check["detail"], f"Cut-in missing: {fx_check}"
+            assert fx_check["radius"] == "0px", f"Cut-in has rounded borders: {fx_check}"
+            assert fx_check["actors"] == 1 and fx_check["targets"] == 1, f"Actor/target tile highlights wrong: {fx_check}"
+            for key in ["res", "grid", "phase", "hand", "chat"]:
+                assert abs(fx_snap_after[key] - fx_snap_before[key]) <= 1.0, f"Cut-in shifted '{key}': {fx_snap_before} -> {fx_snap_after}"
+            page.screenshot(path=os.path.join(SHOTS, "mobile_fx_cutin.png"))
+
+            # Verify 12-player ACTION and VOTING fit cleanly in 390x844 with zero vertical overflow + capture mobile_12p.png
+            ev_fx = page.evaluate("""() => {
                 window.__driftwood.startQuickSolo(12, {
                     useExpansionCards: true,
                     useExpansionCharacters: true,
                     useExpansionEvents: true,
                 });
                 const hs = window.__driftwood.app.hostSession;
+                const eventFx = hs.engine.state.lastEffect;
                 hs.engine.state.phase = 'ACTION';
                 hs.engine.state.leaderIndex = 0;
                 hs.engine.state.currentActorIndex = 0;
                 hs.engine.state.players[0].actionsRemaining = 1;
                 hs.engine.state.players[0].sick = false;
                 hs.submitIntent(hs.hostId, { type: 'DISMISS_PEEK' });
+                return eventFx;
             }""")
+            print("EXP_EVENT_FX:", ev_fx)
+            assert ev_fx and ev_fx.get("kind") == "event", f"Expansion event did not emit event effect: {ev_fx}"
             page.wait_for_timeout(350)
             layout_12p = page.evaluate("""() => {
                 const shell = document.querySelector('.play-shell');
@@ -395,6 +480,14 @@ def main():
                 hs.engine.state.currentActorIndex = 0;
                 hs.engine.state.players[0].actionsRemaining = 1;
                 hs.engine.state.players[0].sick = false;
+                hs.engine.state.water = 10;
+                hs.engine.state.food = 10;
+                hs.engine.state.wood = 3;
+                hs.engine.state.rafts = 2;
+                hs.engine.state.players[0].equipped.push({ uid: 'demo_axe', cardId: 'hand_axe' });
+                hs.engine.state.players[1].equipped.push({ uid: 'demo_rod', cardId: 'bamboo_rod' });
+                hs.engine.state.players[2].equipped.push({ uid: 'demo_gun', cardId: 'flare_gun' });
+                hs.engine.state.players[3].hasBulletproofVest = true;
                 hs.submitIntent(hs.hostId, { type: 'DISMISS_PEEK' });
             }""")
             pc_page.wait_for_timeout(450)

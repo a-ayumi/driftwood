@@ -27,6 +27,7 @@ import type {
   LogEntry,
   PlayerState,
   ShortageStage,
+  VisualEffectEvent,
   WeatherCardState,
 } from './types'
 
@@ -128,6 +129,7 @@ export class GameEngine {
       },
       shortage: null,
       lastBallDraw: null,
+      lastEffect: null,
       pendingTrades: [],
       logs: [],
       chat: [],
@@ -195,6 +197,14 @@ export class GameEngine {
     })
     if (this.state.logs.length > DEFAULT_MAX_LOG) {
       this.state.logs.length = DEFAULT_MAX_LOG
+    }
+  }
+
+  private emitEffect(params: Omit<VisualEffectEvent, 'id' | 'timestamp'>): void {
+    this.state.lastEffect = {
+      id: this.nextUid('fx'),
+      timestamp: Date.now(),
+      ...params,
     }
   }
 
@@ -349,6 +359,7 @@ export class GameEngine {
     this.state.discardPile = []
     this.state.shortage = null
     this.state.lastBallDraw = null
+    this.state.lastEffect = null
     this.state.pendingTrades = []
     this.state.activeEvent = null
     this.state.gameOver = null
@@ -472,6 +483,15 @@ export class GameEngine {
         p.hasSacredGrave = false
         p.sick = false
         p.sickJustAppliedRound = null
+        this.emitEffect({
+          kind: 'event',
+          icon: '⛩️',
+          badge: '聖なる墓地',
+          title: '奇跡の復活',
+          detail: `${p.name} が墓地の加護で甦った！`,
+          actorId: p.id,
+          tone: 'good',
+        })
         this.log(`⛩️ 聖なる墓地の力で ${p.name} が奇跡の復活を遂げた！`, 'good')
       }
       p.salespersonUsedThisRound = false
@@ -486,6 +506,14 @@ export class GameEngine {
       const evId = this.state.eventDeck.shift()!
       const def = EVENT_BY_ID[evId]
       if (def) {
+        this.emitEffect({
+          kind: 'event',
+          icon: def.icon,
+          badge: `先客イベント Lv.${def.level}`,
+          title: def.name,
+          detail: def.description,
+          tone: def.level === 3 ? 'danger' : def.level === 2 ? 'warn' : 'good',
+        })
         this.log(`🏝️ 先客イベント [Lv.${def.level}] ${def.icon} ${def.name}: ${def.description}`, 'warn')
         if (def.resolution === 'auto') {
           this.resolveAutoEvent(def.id)
@@ -660,6 +688,9 @@ export class GameEngine {
       return { ok: false, error: 'リーダーのみ決定できます' }
     }
     const id = ev.eventId
+    let fxDetail = `${ev.name}を解決した`
+    let fxTone: VisualEffectEvent['tone'] = 'info'
+
     if (id === 'ev_deserted_camp') {
       if (choiceId === 'water2') this.addWater(2)
       else if (choiceId === 'food2') this.addFood(2)
@@ -668,7 +699,9 @@ export class GameEngine {
         this.addWater(1)
         this.addFood(1)
       }
-      this.log(`🏕️ 無人の野営地から物資を確保した！`, 'good')
+      fxDetail = '無人の野営地から物資を確保！'
+      fxTone = 'good'
+      this.log(`🏕️ ${fxDetail}`, 'good')
     } else if (id === 'ev_new_friend') {
       if (choiceId === 'cards') {
         for (let i = 0; i < 2; i++) {
@@ -676,28 +709,33 @@ export class GameEngine {
           if (c) leader.hand.push(c)
         }
         this.syncHandMeta(leader)
-        this.log(`🤝 ${leader.name} が先客からカード2枚をもらった！`, 'warn')
+        fxDetail = `${leader.name} が先客からカード2枚を獲得！`
+        fxTone = 'warn'
+        this.log(`🤝 ${fxDetail}`, 'warn')
       } else {
         this.addWater(1)
         this.addFood(1)
-        this.log(`🤝 先客から水+1と食料+1を分けてもらった！`, 'good')
+        fxDetail = '先客から水+1・食料+1を分けてもらった！'
+        fxTone = 'good'
+        this.log(`🤝 ${fxDetail}`, 'good')
       }
     } else if (id === 'ev_barter') {
       if (choiceId === 'w_to_f' && this.state.water >= 2) {
         this.state.water -= 2
         this.addFood(2)
-        this.log('⚖️ 物々交換：水2 → 食料2', 'info')
+        fxDetail = '物々交換：水2 → 食料2'
       } else if (choiceId === 'f_to_w' && this.state.food >= 2) {
         this.state.food -= 2
         this.addWater(2)
-        this.log('⚖️ 物々交換：食料2 → 水2', 'info')
+        fxDetail = '物々交換：食料2 → 水2'
       } else if (choiceId === 'w_to_wood' && this.state.water >= 2) {
         this.state.water -= 2
         this.addWood(2)
-        this.log('⚖️ 物々交換：水2 → 木材2', 'info')
+        fxDetail = '物々交換：水2 → 木材2'
       } else {
-        this.log('⚖️ 物々交換を見送った。', 'info')
+        fxDetail = '物々交換を見送った'
       }
+      this.log(`⚖️ ${fxDetail}`, 'info')
     } else if (id === 'ev_lumberjack') {
       if (choiceId === 'trade' && leader.hand.length >= 2) {
         for (let i = 0; i < 2; i++) {
@@ -706,9 +744,12 @@ export class GameEngine {
         }
         this.syncHandMeta(leader)
         this.addWood(3)
-        this.log(`🪓 ${leader.name} が手札2枚と交換で木材+3を得た！`, 'good')
+        fxDetail = `${leader.name} が手札2枚で木材+3を得た！`
+        fxTone = 'good'
+        this.log(`🪓 ${fxDetail}`, 'good')
       } else {
-        this.log('🪓 木こりとの取引は見送られた。', 'info')
+        fxDetail = '木こりとの取引を見送った'
+        this.log(`🪓 ${fxDetail}`, 'info')
       }
     } else if (id === 'ev_marketplace') {
       if (choiceId === 'buy_w' && this.state.water >= 1) {
@@ -716,16 +757,17 @@ export class GameEngine {
         const c = this.drawWreckageCard()
         if (c) leader.hand.push(c)
         this.syncHandMeta(leader)
-        this.log(`🏪 青空市：水1で ${leader.name} が漂着品を購入！`, 'info')
+        fxDetail = `青空市：水1で ${leader.name} が漂着品を購入！`
       } else if (choiceId === 'buy_f' && this.state.food >= 1) {
         this.state.food -= 1
         const c = this.drawWreckageCard()
         if (c) leader.hand.push(c)
         this.syncHandMeta(leader)
-        this.log(`🏪 青空市：食料1で ${leader.name} が漂着品を購入！`, 'info')
+        fxDetail = `青空市：食料1で ${leader.name} が漂着品を購入！`
       } else {
-        this.log('🏪 青空市では何も買わなかった。', 'info')
+        fxDetail = '青空市では何も買わなかった'
       }
+      this.log(`🏪 ${fxDetail}`, 'info')
     } else if (id === 'ev_mystery_tank') {
       if (choiceId === 'taste') {
         const balls = this.drawBalls(2)
@@ -741,21 +783,29 @@ export class GameEngine {
         }
         if (hasBlack) {
           this.applySick(leader)
+          fxDetail = `${leader.name} が試飲で腹痛（毒マヒ）！`
+          fxTone = 'danger'
           this.log(`🛢️ ${leader.name} がポリタンクを試飲して腹痛（毒マヒ）！`, 'danger')
         } else {
           this.addWater(4)
-          this.log(`🛢️ ${leader.name} が試飲成功！水+4を獲得！`, 'good')
+          fxDetail = `${leader.name} が試飲成功！水+4を獲得！`
+          fxTone = 'good'
+          this.log(`🛢️ ${fxDetail}`, 'good')
         }
       } else {
-        this.log('🛢️ 謎のポリタンクは安全のため破棄された。', 'info')
+        fxDetail = '謎のポリタンクを安全のため破棄'
+        this.log(`🛢️ ${fxDetail}`, 'info')
       }
     } else if (id === 'ev_rain_dance') {
       if (choiceId === 'boost') {
         this.state.roundMods.rainBonusFromDance = 1
-        this.log('💃 雨乞いの舞成功！今日の雨量が+1される！', 'good')
+        fxDetail = '雨乞いの舞成功！今日の雨量+1！'
+        fxTone = 'good'
+        this.log(`💃 ${fxDetail}`, 'good')
       } else {
         this.state.roundMods.nextWeatherPeekedByLeader = this.state.weatherDeck[1] ?? null
-        this.log(`💃 ${leader.name} が明日の天候を占った。`, 'info')
+        fxDetail = `${leader.name} が明日の天候を占った`
+        this.log(`💃 ${fxDetail}`, 'info')
       }
     } else if (id === 'ev_forbidden_zone') {
       const map: Record<string, ActionType> = {
@@ -766,7 +816,9 @@ export class GameEngine {
       }
       const blocked = map[choiceId] ?? 'search'
       this.state.roundMods.forbiddenAction = blocked
-      this.log(`🚧 先客の警告により、今日「${this.actionLabel(blocked)}」は立入禁止！`, 'warn')
+      fxDetail = `今日「${this.actionLabel(blocked)}」は立入禁止！`
+      fxTone = 'warn'
+      this.log(`🚧 先客の警告により、${fxDetail}`, 'warn')
     } else if (id === 'ev_looting') {
       if (choiceId === 'lose_cards') {
         let removed = 0
@@ -779,18 +831,30 @@ export class GameEngine {
             removed++
           }
         }
-        this.log(`🦝 略奪により手札が計${removed}枚奪われた。`, 'warn')
+        fxDetail = `略奪により手札が計${removed}枚奪われた`
       } else {
         this.state.water = Math.max(0, this.state.water - 1)
         this.state.food = Math.max(0, this.state.food - 1)
-        this.log('🦝 略奪により 水1・食料1 を失った。', 'warn')
+        fxDetail = '略奪により 水1・食料1 を失った'
       }
+      fxTone = 'warn'
+      this.log(`🦝 ${fxDetail}`, 'warn')
     } else if (id === 'ev_others_attack') {
       if (choiceId === 'repel_gun') {
         const gunner = this.findGunnerWithBullet()
         if (gunner) {
           this.consumeBullet(gunner)
-          this.log(`🏹 ${gunner.name} が信号弾を撃って先客の襲撃を撃退した！`, 'good')
+          const det = `${gunner.name} が信号弾で襲撃を撃退した！`
+          this.emitEffect({
+            kind: 'gun',
+            icon: '💥',
+            badge: `先客イベント Lv.${ev.level}`,
+            title: ev.name,
+            detail: det,
+            actorId: gunner.id,
+            tone: 'good',
+          })
+          this.log(`🏹 ${det}`, 'good')
           this.flipWeatherAndBeginActions()
           return { ok: true, sound: 'gun' }
         }
@@ -799,12 +863,14 @@ export class GameEngine {
         this.state.water = Math.max(0, this.state.water - 1)
         this.state.food = Math.max(0, this.state.food - 1)
         this.spendWood(2)
-        this.log('🏹 襲撃で 水1・食料1・木材2 を奪われた！', 'danger')
+        fxDetail = '襲撃で 水1・食料1・木材2 を奪われた！'
       } else {
         this.state.water = Math.max(0, this.state.water - 2)
         this.state.food = Math.max(0, this.state.food - 2)
-        this.log('🏹 襲撃で 水2・食料2 を奪われた！', 'danger')
+        fxDetail = '襲撃で 水2・食料2 を奪われた！'
       }
+      fxTone = 'danger'
+      this.log(`🏹 ${fxDetail}`, 'danger')
     } else if (id === 'ev_counterattack') {
       if (choiceId === 'raid_gun') {
         const gunner = this.findGunnerWithBullet()
@@ -812,14 +878,26 @@ export class GameEngine {
           this.consumeBullet(gunner)
           this.addWater(2)
           this.addFood(1)
-          this.log(`🔥 ${gunner.name} の銃声で先客を脅し、水+2・食料+1を奪取！`, 'good')
+          const det = `${gunner.name} の銃声で水+2・食料+1を奪取！`
+          this.emitEffect({
+            kind: 'gun',
+            icon: '🔥',
+            badge: `先客イベント Lv.${ev.level}`,
+            title: ev.name,
+            detail: det,
+            actorId: gunner.id,
+            tone: 'good',
+          })
+          this.log(`🔥 ${det}`, 'good')
           this.flipWeatherAndBeginActions()
           return { ok: true, sound: 'gun' }
         }
       }
       if (choiceId === 'take_w1') this.addWater(1)
       else this.addFood(1)
-      this.log('🔥 反撃作戦で物資を1つ奪い返した！', 'good')
+      fxDetail = '反撃作戦で物資を1つ奪い返した！'
+      fxTone = 'good'
+      this.log(`🔥 ${fxDetail}`, 'good')
     } else if (id === 'ev_island_tax') {
       const map: Record<string, 'fish' | 'water' | 'wood'> = {
         tax_fish: 'fish',
@@ -828,21 +906,43 @@ export class GameEngine {
       }
       const taxed = map[choiceId] ?? 'fish'
       this.state.roundMods.taxedResource = taxed
-      this.log(`💰 島の通行税：今日「${this.actionLabel(taxed)}」は毎回-1課税される！`, 'warn')
+      fxDetail = `今日「${this.actionLabel(taxed)}」は毎回-1課税！`
+      fxTone = 'warn'
+      this.log(`💰 島の通行税：${fxDetail}`, 'warn')
     } else if (id === 'ev_volcano_rumble') {
       if (choiceId === 'sacrifice_vote') {
         ev.mode = 'vote_sacrifice'
         ev.votes = {}
         ev.tieCandidates = []
-        this.log('🌋 火山への生贄を全員で投票して決める…！', 'danger')
+        const det = '火山への生贄を全員で投票して決める…！'
+        this.emitEffect({
+          kind: 'event',
+          icon: '🌋',
+          badge: `先客イベント Lv.${ev.level}`,
+          title: ev.name,
+          detail: det,
+          tone: 'danger',
+        })
+        this.log(`🌋 ${det}`, 'danger')
         return { ok: true, sound: 'alarm' }
       } else {
         this.state.water = Math.max(0, this.state.water - 2)
         this.state.food = Math.max(0, this.state.food - 2)
-        this.log('🌋 水2と食料2を火山の神へ捧げて鎮めた。', 'warn')
+        fxDetail = '水2・食料2を火山へ捧げて鎮めた'
+        fxTone = 'warn'
+        this.log(`🌋 ${fxDetail}`, 'warn')
       }
     }
 
+    this.emitEffect({
+      kind: 'event',
+      icon: ev.icon,
+      badge: `先客イベント Lv.${ev.level}`,
+      title: ev.name,
+      detail: fxDetail,
+      actorId: leader.id,
+      tone: fxTone,
+    })
     this.flipWeatherAndBeginActions()
     return { ok: true, sound: 'click' }
   }
@@ -905,13 +1005,43 @@ export class GameEngine {
     const target = this.getPlayer(winnerId)!
     if (ev.eventId === 'ev_sacred_grave') {
       target.hasSacredGrave = true
-      this.log(`⛩️ ${target.name} に聖なる墓地の加護（自動復活1回）が授けられた！`, 'good')
+      const det = `${target.name} に聖なる墓地の加護（自動復活1回）が授けられた！`
+      this.emitEffect({
+        kind: 'event',
+        icon: '⛩️',
+        badge: `先客イベント Lv.${ev.level}`,
+        title: ev.name,
+        detail: det,
+        targetId: target.id,
+        tone: 'good',
+      })
+      this.log(`⛩️ ${det}`, 'good')
     } else if (ev.eventId === 'ev_bulletproof_vest') {
       target.hasBulletproofVest = true
-      this.log(`🦺 ${target.name} が防弾ベスト（銃撃無効）を受け取った！`, 'good')
+      const det = `${target.name} が防弾ベスト（銃撃無効）を受け取った！`
+      this.emitEffect({
+        kind: 'event',
+        icon: '🦺',
+        badge: `先客イベント Lv.${ev.level}`,
+        title: ev.name,
+        detail: det,
+        targetId: target.id,
+        tone: 'good',
+      })
+      this.log(`🦺 ${det}`, 'good')
     } else if (ev.eventId === 'ev_volcano_rumble') {
       this.eliminatePlayer(target, 'vote', null)
-      this.log(`🌋 ${target.name} が火山の生贄に選ばれて脱落した…！`, 'danger')
+      const det = `${target.name} が火山の生贄に選ばれて脱落した…！`
+      this.emitEffect({
+        kind: 'event',
+        icon: '🌋',
+        badge: `先客イベント Lv.${ev.level}`,
+        title: ev.name,
+        detail: det,
+        targetId: target.id,
+        tone: 'danger',
+      })
+      this.log(`🌋 ${det}`, 'danger')
       if (this.getLivingPlayers().length === 0) {
         this.triggerGameOver('all_dead', '全員が力尽きた…')
         return
@@ -984,7 +1114,17 @@ export class GameEngine {
       if (effectiveRain === 0 && actor.characterId === 'dowser' && this.totalWood() >= 1) {
         this.spendWood(1)
         total = 2
-        this.log(`🪵 ${actor.name}（水脈師）が木材1を使い水脈から水を掘り当てた！`, 'good')
+        const det = `${actor.name}（水脈師）が木材1で水脈から水を掘り当てた！`
+        this.emitEffect({
+          kind: 'ability',
+          icon: '🪵',
+          badge: 'キャラ能力',
+          title: '水脈師',
+          detail: det,
+          actorId: actor.id,
+          tone: 'good',
+        })
+        this.log(`🪵 ${det}`, 'good')
       } else if (actor.characterId === 'foresighted') {
         total = effectiveRain === 0 ? 1 : effectiveRain === 3 ? 2 : effectiveRain
       } else {
@@ -1014,8 +1154,39 @@ export class GameEngine {
           const rightPlayer = this.state.players[rightIdx]!
           if (rightPlayer.id !== actor.id) {
             this.applySick(rightPlayer)
-            this.log(`🪈 蛇使いの再失敗！隣人の ${rightPlayer.name} も毒ヘビに噛まれた！`, 'danger')
+            const det = `蛇使いの再失敗！隣人の ${rightPlayer.name} も毒ヘビに噛まれた！`
+            this.emitEffect({
+              kind: 'ability',
+              icon: '🪈',
+              badge: 'キャラ能力',
+              title: '蛇使い（再挑戦失敗）',
+              detail: det,
+              actorId: actor.id,
+              targetId: rightPlayer.id,
+              tone: 'danger',
+            })
+            this.log(`🪈 ${det}`, 'danger')
+          } else {
+            this.emitEffect({
+              kind: 'ability',
+              icon: '🪈',
+              badge: 'キャラ能力',
+              title: '蛇使い（再挑戦失敗）',
+              detail: `${actor.name}（蛇使い）が引き直したが再び黒玉…`,
+              actorId: actor.id,
+              tone: 'danger',
+            })
           }
+        } else {
+          this.emitEffect({
+            kind: 'ability',
+            icon: '🪈',
+            badge: 'キャラ能力',
+            title: '蛇使い（引き直し成功）',
+            detail: `${actor.name}（蛇使い）が黒玉を引き直して回避！`,
+            actorId: actor.id,
+            tone: 'good',
+          })
         }
       }
 
@@ -1590,7 +1761,17 @@ export class GameEngine {
     this.spendWood(2)
     if (!ctx.paidPlayerIds.includes(p.id)) ctx.paidPlayerIds.push(p.id)
     if (!ctx.exemptPlayerIds.includes(p.id)) ctx.exemptPlayerIds.push(p.id)
-    this.log(`🍽️ ${p.name}（大食い）が木材2本をムシャムシャ食べて食料を確保！`, 'good')
+    const det = `${p.name}（大食い）が木材2本を食べて食料を確保！`
+    this.emitEffect({
+      kind: 'ability',
+      icon: '🍽️',
+      badge: 'キャラ能力',
+      title: '大食い',
+      detail: det,
+      actorId: p.id,
+      tone: 'good',
+    })
+    this.log(`🍽️ ${det}`, 'good')
     this.recomputeShortageAndAdvance()
     return { ok: true, sound: 'click' }
   }
@@ -1627,6 +1808,15 @@ export class GameEngine {
       p.hand.splice(idx, 1)
       p.equipped.push(card)
       this.syncHandMeta(p)
+      this.emitEffect({
+        kind: 'equip',
+        icon: def.icon,
+        badge: '装備',
+        title: def.name,
+        detail: `${p.name} が「${def.name}」を装備した！`,
+        actorId: p.id,
+        tone: 'info',
+      })
       this.log(`🛠️ ${p.name} が「${def.icon} ${def.name}」を装備した！`, 'info')
       return { ok: true, sound: 'card' }
     }
@@ -1681,6 +1871,16 @@ export class GameEngine {
           this.state.discardPile.push(axe!)
         }
         this.syncHandMeta(p)
+        this.emitEffect({
+          kind: 'gun',
+          icon: '🪓',
+          badge: '漂着品',
+          title: def.name,
+          detail: `${p.name} が研いだ手斧で隣人 ${target.name} を排除した！`,
+          actorId: p.id,
+          targetId: target.id,
+          tone: 'danger',
+        })
         this.log(`🪨🪓 ${p.name} が砥石で研いだ手斧で隣人 ${target.name} を排除した！`, 'danger')
         this.eliminatePlayer(target, 'shot', p)
         if (this.state.shortage) this.recomputeShortageAndAdvance()
@@ -1698,6 +1898,16 @@ export class GameEngine {
         p.hand.push(stolen!)
         this.syncHandMeta(p)
         this.syncHandMeta(target)
+        this.emitEffect({
+          kind: 'card',
+          icon: def.icon,
+          badge: '漂着品',
+          title: def.name,
+          detail: `${p.name} が ${target.name} から手札を1枚奪った！`,
+          actorId: p.id,
+          targetId: target.id,
+          tone: 'warn',
+        })
         this.log(`🌿 ${p.name} がねむりハーブで ${target.name} からカードを1枚奪った！`, 'warn')
         return { ok: true, sound: 'card' }
       }
@@ -1711,6 +1921,16 @@ export class GameEngine {
         this.syncHandMeta(p)
         target.sick = false
         target.sickJustAppliedRound = null
+        this.emitEffect({
+          kind: 'card',
+          icon: def.icon,
+          badge: '漂着品',
+          title: def.name,
+          detail: `${p.name} が ${target.name} の毒マヒを治療した！`,
+          actorId: p.id,
+          targetId: target.id,
+          tone: 'good',
+        })
         this.log(`💉 ${p.name} が解毒アンプルで ${target.name} の毒マヒを治療した！`, 'good')
         return { ok: true, sound: 'card' }
       }
@@ -1730,6 +1950,15 @@ export class GameEngine {
             if (!ctx.paidPlayerIds.includes(lp.id)) ctx.paidPlayerIds.push(lp.id)
           }
         }
+        this.emitEffect({
+          kind: 'card',
+          icon: def.icon,
+          badge: '漂着品',
+          title: def.name,
+          detail: `${p.name} がほら貝を吹き鳴らし投票を無効化した！`,
+          actorId: p.id,
+          tone: 'good',
+        })
         this.log(`🐚 ${p.name} がほら貝を吹き鳴らし、投票を無効化した！`, 'good')
         this.recomputeShortageAndAdvance()
         return { ok: true, sound: 'alarm' }
@@ -1746,6 +1975,16 @@ export class GameEngine {
         target.sick = false
         target.sickJustAppliedRound = null
         target.actionsRemaining = this.state.phase === 'ACTION' ? 1 : 0
+        this.emitEffect({
+          kind: 'card',
+          icon: def.icon,
+          badge: '漂着品',
+          title: def.name,
+          detail: `${p.name} がワラ人形で ${target.name} を蘇生させた！`,
+          actorId: p.id,
+          targetId: target.id,
+          tone: 'good',
+        })
         this.log(`🪆 ${p.name} が禁断のワラ人形で ${target.name} を蘇生させた！`, 'good')
         return { ok: true, sound: 'card' }
       }
@@ -1760,6 +1999,15 @@ export class GameEngine {
         this.state.discardPile.push(card)
         this.syncHandMeta(p)
         this.addFood(gained)
+        this.emitEffect({
+          kind: 'card',
+          icon: def.icon,
+          badge: '漂着品',
+          title: def.name,
+          detail: `${p.name} がサバイバル調理鍋で食料 +${gained} を確保！`,
+          actorId: p.id,
+          tone: 'warn',
+        })
         this.log(`🍲 ${p.name} がサバイバル調理鍋で食料 +${gained} を確保した！`, 'warn')
         if (ctx) this.recomputeShortageAndAdvance()
         return { ok: true, sound: 'fish' }
@@ -1781,6 +2029,15 @@ export class GameEngine {
           this.addFood(1)
         }
         this.syncHandMeta(p)
+        this.emitEffect({
+          kind: 'card',
+          icon: def.icon,
+          badge: '漂着品',
+          title: def.name,
+          detail: `${p.name} が防水マッチを灯して安全資源+1！`,
+          actorId: p.id,
+          tone: 'good',
+        })
         if (ctx) this.recomputeShortageAndAdvance()
         return { ok: true, sound: 'card' }
       }
@@ -1793,6 +2050,15 @@ export class GameEngine {
         this.syncHandMeta(p)
         p.actionsRemaining += 1
         this.state.currentActorIndex = this.state.players.indexOf(p)
+        this.emitEffect({
+          kind: 'card',
+          icon: def.icon,
+          badge: '漂着品',
+          title: def.name,
+          detail: `${p.name} が追加行動権+1を獲得！`,
+          actorId: p.id,
+          tone: 'good',
+        })
         this.log(`☕ ${p.name} が濃いエスプレッソを飲み、追加行動権+1を得た！`, 'good')
         return { ok: true, sound: 'card' }
       }
@@ -1811,6 +2077,16 @@ export class GameEngine {
           targetName: target.name,
           cards: [...target.hand],
         }
+        this.emitEffect({
+          kind: 'card',
+          icon: def.icon,
+          badge: '漂着品',
+          title: def.name,
+          detail: `${p.name} が ${target.name} の手札を覗き見た！`,
+          actorId: p.id,
+          targetId: target.id,
+          tone: 'warn',
+        })
         this.log(`🔭 ${p.name} が双眼鏡で ${target.name} の手札を覗き見た！`, 'warn')
         return { ok: true, sound: 'card' }
       }
@@ -1823,6 +2099,16 @@ export class GameEngine {
         this.state.discardPile.push(card)
         this.syncHandMeta(p)
         this.state.leaderIndex = this.state.players.indexOf(target)
+        this.emitEffect({
+          kind: 'card',
+          icon: def.icon,
+          badge: '漂着品',
+          title: def.name,
+          detail: `リーダーが ${target.name} に交代した！`,
+          actorId: p.id,
+          targetId: target.id,
+          tone: 'warn',
+        })
         this.log(`⏰ 目覚まし時計が鳴り、リーダーが ${target.name} に交代した！`, 'warn')
         return { ok: true, sound: 'alarm' }
       }
@@ -1845,6 +2131,15 @@ export class GameEngine {
           }
         }
         this.syncHandMeta(p)
+        this.emitEffect({
+          kind: 'card',
+          icon: def.icon,
+          badge: '漂着品',
+          title: def.name,
+          detail: `${p.name} が金属探知機を使用！（${kept.length > 0 ? `${kept.length}枚回収` : '反応なし'}）`,
+          actorId: p.id,
+          tone: kept.length > 0 ? 'good' : 'info',
+        })
         this.log(`📡 ${p.name} が金属探知機を使用！${kept.length > 0 ? kept.join('・') + ' を発見！' : '反応なし…'}`, 'info')
         return { ok: true, sound: 'card' }
       }
@@ -1872,6 +2167,16 @@ export class GameEngine {
           bitten,
           timestamp: Date.now(),
         }
+        this.emitEffect({
+          kind: 'card',
+          icon: def.icon,
+          badge: '漂着品',
+          title: def.name,
+          detail: `${p.name} が ${target.name} に${nBalls}玉伐採を強要！${bitten ? '毒マヒ！' : `木材+${gained}`}`,
+          actorId: p.id,
+          targetId: target.id,
+          tone: bitten ? 'danger' : 'warn',
+        })
         this.log(
           `🪢 ${p.name} が督戦ムチで ${target.name} に${nBalls}玉伐採を強要！${bitten ? '毒ヘビに噛まれた！' : `木材+${gained}！`}`,
           bitten ? 'danger' : 'info'
@@ -1886,6 +2191,15 @@ export class GameEngine {
         this.state.discardPile.push(card)
         this.syncHandMeta(p)
         this.state.roundMods.rainBonusFromDance += 1
+        this.emitEffect({
+          kind: 'card',
+          icon: def.icon,
+          badge: '漂着品',
+          title: def.name,
+          detail: `${p.name} が雨乞いセットを使い、今日の雨量が+1！`,
+          actorId: p.id,
+          tone: 'good',
+        })
         this.log(`🌧️ ${p.name} が雨乞いセットを使い、今日の雨量が1になった！`, 'good')
         return { ok: true, sound: 'water' }
       }
@@ -1905,6 +2219,15 @@ export class GameEngine {
         }
         for (const g of gifts) g.to.hand.push(g.card)
         for (const lp of living) this.syncHandMeta(lp)
+        this.emitEffect({
+          kind: 'card',
+          icon: def.icon,
+          badge: '漂着品',
+          title: def.name,
+          detail: `${p.name} がラム酒を振る舞い全員が手札を1枚隣へ渡した！`,
+          actorId: p.id,
+          tone: 'warn',
+        })
         this.log(`🍾 ${p.name} が古びたラム酒を振る舞い、全員が手札を1枚隣へ渡した！`, 'warn')
         return { ok: true, sound: 'card' }
       }
@@ -1922,6 +2245,16 @@ export class GameEngine {
         p.equipped.push(stolenEq!)
         this.syncHandMeta(p)
         const eqName = CARD_BY_ID[stolenEq!.cardId]?.name ?? '装備'
+        this.emitEffect({
+          kind: 'card',
+          icon: def.icon,
+          badge: '漂着品',
+          title: def.name,
+          detail: `${p.name} が ${target.name} の「${eqName}」を奪った！`,
+          actorId: p.id,
+          targetId: target.id,
+          tone: 'danger',
+        })
         this.log(`🔋 ${p.name} がスタンロッドで ${target.name} の「${eqName}」を奪った！`, 'danger')
         return { ok: true, sound: 'card' }
       }
@@ -1930,6 +2263,15 @@ export class GameEngine {
         p.hand.splice(idx, 1)
         this.state.discardPile.push(card)
         this.syncHandMeta(p)
+        this.emitEffect({
+          kind: 'card',
+          icon: def.icon,
+          badge: '漂着品',
+          title: def.name,
+          detail: `${p.name} が取り出した…何も起きなかった！`,
+          actorId: p.id,
+          tone: 'info',
+        })
         this.log(`🃏 ${p.name} は「${def.icon} ${def.name}」を出した…が、特に何も起きなかった！`, 'info')
         return { ok: true, sound: 'click' }
       }
@@ -1954,6 +2296,15 @@ export class GameEngine {
         if (!ctx.paidPlayerIds.includes(lp.id)) ctx.paidPlayerIds.push(lp.id)
         if (!ctx.exemptPlayerIds.includes(lp.id)) ctx.exemptPlayerIds.push(lp.id)
       }
+      this.emitEffect({
+        kind: 'card',
+        icon: '🍍',
+        badge: '漂着品',
+        title: def.name,
+        detail: `${p.name} が南国フルーツ盛りを差し出し不足投票を全員回避！`,
+        actorId: p.id,
+        tone: 'good',
+      })
       this.log(`🍍 ${p.name} が南国フルーツ盛りを差し出し、全員が不足から救われた！`, 'good')
       this.recomputeShortageAndAdvance()
       return { ok: true, sound: 'card' }
@@ -2012,6 +2363,17 @@ export class GameEngine {
       if (matchesWater && (def.waterDelta ?? 0) > 1) this.addWater((def.waterDelta ?? 1) - 1)
       if (matchesFood && (def.foodDelta ?? 0) > 1) this.addFood((def.foodDelta ?? 1) - 1)
       if (def.causesSick && !sickPrevented) this.applySick(p)
+      if (def.id === 'drift_plank') {
+        this.emitEffect({
+          kind: 'card',
+          icon: def.icon,
+          badge: '漂着品',
+          title: def.name,
+          detail: `${p.name} が流木パネルでいかだ席を確保！`,
+          actorId: p.id,
+          tone: 'good',
+        })
+      }
       this.log(`🛡️ ${p.name} が「${def.icon} ${def.name}」で自分を守り切った！`, 'good')
       this.recomputeShortageAndAdvance()
       return { ok: true, sound: 'card' }
@@ -2027,6 +2389,17 @@ export class GameEngine {
       this.applySick(p)
     }
 
+    if (def.id === 'drift_plank') {
+      this.emitEffect({
+        kind: 'card',
+        icon: def.icon,
+        badge: '漂着品',
+        title: def.name,
+        detail: `${p.name} が流木パネルでいかだ +1 完成！`,
+        actorId: p.id,
+        tone: 'good',
+      })
+    }
     this.log(`✨ ${p.name} が「${def.icon} ${def.name}」をみんなのために使った！`, 'good')
     if (ctx) {
       this.recomputeShortageAndAdvance()
@@ -2050,6 +2423,16 @@ export class GameEngine {
   private resolveGunshot(shooter: PlayerState, target: PlayerState, isPiercing: boolean): void {
     // Bulletproof vest blocks gunshot unconditionally (unless? rule says cannot be killed by gunshot)
     if (target.hasBulletproofVest) {
+      this.emitEffect({
+        kind: 'shield',
+        icon: '🦺',
+        badge: '防御',
+        title: '防弾ベスト',
+        detail: `${target.name} の防弾ベストが ${shooter.name} の銃弾を弾き返した！`,
+        actorId: shooter.id,
+        targetId: target.id,
+        tone: 'warn',
+      })
       this.log(`🦺 ${shooter.name} が ${target.name} を撃ったが防弾ベストが弾き返した！`, 'warn')
       return
     }
@@ -2062,10 +2445,18 @@ export class GameEngine {
         this.syncHandMeta(target)
         const leftIdx = this.findLivingNeighbor(this.state.players.indexOf(target), 1)
         const ricochetTarget = this.state.players[leftIdx]!
-        this.log(
-          `🪩 ${target.name} の曲面鉄板が弾丸を跳ね返し、左隣の ${ricochetTarget.name} に命中！`,
-          'danger'
-        )
+        const det = `${target.name} の曲面鉄板が弾丸を跳ね返し、左隣の ${ricochetTarget.name} に命中！`
+        this.emitEffect({
+          kind: 'shield',
+          icon: '🪩',
+          badge: '跳弾防御',
+          title: '曲面鉄板',
+          detail: det,
+          actorId: target.id,
+          targetId: ricochetTarget.id,
+          tone: 'danger',
+        })
+        this.log(`🪩 ${det}`, 'danger')
         if (ricochetTarget.id !== target.id && !ricochetTarget.hasBulletproofVest) {
           this.eliminatePlayer(ricochetTarget, 'shot', shooter)
         }
@@ -2077,11 +2468,31 @@ export class GameEngine {
         const [shield] = target.hand.splice(shieldIdx, 1)
         this.state.discardPile.push(shield!)
         this.syncHandMeta(target)
+        this.emitEffect({
+          kind: 'shield',
+          icon: '🛡️',
+          badge: '防御',
+          title: 'トタンの盾',
+          detail: `${shooter.name} の銃撃を ${target.name} が「トタンの盾」で防いだ！`,
+          actorId: shooter.id,
+          targetId: target.id,
+          tone: 'warn',
+        })
         this.log(`🛡️ ${shooter.name} の銃撃を ${target.name} が「トタンの盾」で防いだ！`, 'warn')
         return
       }
     }
 
+    this.emitEffect({
+      kind: 'gun',
+      icon: isPiercing ? '⚡' : '💥',
+      badge: isPiercing ? '徹甲弾' : '信号拳銃',
+      title: isPiercing ? '徹甲信号弾' : '狙撃',
+      detail: `${shooter.name} が ${target.name} を撃ち抜いた！`,
+      actorId: shooter.id,
+      targetId: target.id,
+      tone: 'danger',
+    })
     this.log(`💥 ${shooter.name} が信号拳銃で ${target.name} を撃ち抜いた！`, 'danger')
     this.eliminatePlayer(target, 'shot', shooter)
   }
@@ -2121,6 +2532,16 @@ export class GameEngine {
         const c = pool.shift()!
         scavenger.hand.push(c)
         this.syncHandMeta(scavenger)
+        this.emitEffect({
+          kind: 'ability',
+          icon: '🪶',
+          badge: 'キャラ能力',
+          title: '拾い屋',
+          detail: `${scavenger.name}（拾い屋）が ${victim.name} から1枚先行回収！`,
+          actorId: scavenger.id,
+          targetId: victim.id,
+          tone: 'info',
+        })
         this.log(`🪶 拾い屋の ${scavenger.name} が真っ先に1枚回収した。`, 'info')
       }
 
@@ -2217,6 +2638,16 @@ export class GameEngine {
         p.salespersonUsedThisRound = true
         this.syncHandMeta(p)
         this.syncHandMeta(target)
+        this.emitEffect({
+          kind: 'ability',
+          icon: char.icon,
+          badge: 'キャラ能力',
+          title: char.name,
+          detail: `${p.name}（${char.name}）が ${target.name} と手札を1枚交換！`,
+          actorId: p.id,
+          targetId: target.id,
+          tone: 'info',
+        })
         this.log(`🧳 ${p.name}（行商人）が ${target.name} と手札を1枚トレードした！`, 'info')
         return { ok: true, sound: 'card' }
       }
@@ -2231,7 +2662,17 @@ export class GameEngine {
         if (arg === 'water') this.addWater(2)
         else if (arg === 'wood') this.addWood(2)
         else this.addFood(2)
-        this.log(`🎩 ${p.name}（手品師）がカード2枚を${arg === 'water' ? '水+2' : arg === 'wood' ? '木材+2' : '食料+2'}に変えた！`, 'good')
+        const gainStr = arg === 'water' ? '水+2' : arg === 'wood' ? '木材+2' : '食料+2'
+        this.emitEffect({
+          kind: 'ability',
+          icon: char.icon,
+          badge: 'キャラ能力',
+          title: char.name,
+          detail: `${p.name}（${char.name}）がカード2枚を ${gainStr} に変換！`,
+          actorId: p.id,
+          tone: 'good',
+        })
+        this.log(`🎩 ${p.name}（手品師）がカード2枚を${gainStr}に変えた！`, 'good')
         if (this.state.shortage) this.recomputeShortageAndAdvance()
         return { ok: true, sound: 'card' }
       }
@@ -2245,6 +2686,16 @@ export class GameEngine {
         t1.characterId = t2.characterId
         t2.characterId = tmp
         p.characterUsedOnce = true
+        this.emitEffect({
+          kind: 'ability',
+          icon: char.icon,
+          badge: 'キャラ能力',
+          title: char.name,
+          detail: `${p.name}（${char.name}）が ${t1.name} と ${t2.name} の能力を入替！`,
+          actorId: p.id,
+          targetId: t1.id,
+          tone: 'warn',
+        })
         this.log(`🌀 ${p.name}（催眠師）が ${t1.name} と ${t2.name} の役割を入れ替えた！`, 'warn')
         return { ok: true, sound: 'card' }
       }
@@ -2255,9 +2706,29 @@ export class GameEngine {
         }
         p.characterUsedOnce = true
         if (target.hand.some((c) => c.cardId === 'holey_trunks')) {
+          this.emitEffect({
+            kind: 'ability',
+            icon: char.icon,
+            badge: 'キャラ能力',
+            title: char.name,
+            detail: `${target.name} が「穴あき海パン」で強制公開を阻止！`,
+            actorId: p.id,
+            targetId: target.id,
+            tone: 'info',
+          })
           this.log(`🌴 ${p.name} の強制公開を ${target.name} が「穴あき海パン」で阻止した！`, 'info')
         } else {
           target.handRevealedToAll = true
+          this.emitEffect({
+            kind: 'ability',
+            icon: char.icon,
+            badge: 'キャラ能力',
+            title: char.name,
+            detail: `${p.name}（${char.name}）が ${target.name} の手札を全員へ公開！`,
+            actorId: p.id,
+            targetId: target.id,
+            tone: 'warn',
+          })
           this.log(`🌴 ${p.name}（開放主義者）の能力で ${target.name} の手札が全員に公開された！`, 'warn')
         }
         return { ok: true, sound: 'card' }
@@ -2271,6 +2742,15 @@ export class GameEngine {
         p.hand.push(chosen)
         this.syncHandMeta(p)
         p.characterUsedOnce = true
+        this.emitEffect({
+          kind: 'ability',
+          icon: char.icon,
+          badge: 'キャラ能力',
+          title: char.name,
+          detail: `${p.name}（${char.name}）が捨て札から1枚回収した！`,
+          actorId: p.id,
+          tone: 'good',
+        })
         this.log(`⏳ ${p.name}（時渡り）が捨て札からカードを1枚手札に戻した！`, 'good')
         return { ok: true, sound: 'card' }
       }

@@ -3,7 +3,16 @@ import { AVATARS, CPU_NAMES, QUICK_PHRASES, RESOURCE_MAX, WOOD_PER_RAFT } from '
 import { CARD_BY_ID, CARD_DEFS } from '../data/cards'
 import { CHAR_BY_ID, CHARACTER_DEFS } from '../data/characters'
 import { EVENT_BY_ID, EVENT_DEFS } from '../data/events'
-import type { ActionType, CardInstance, ClientIntent, GameMode, GameOptions, GameState, PlayerState } from '../game/types'
+import type {
+  ActionType,
+  CardInstance,
+  ClientIntent,
+  GameMode,
+  GameOptions,
+  GameState,
+  PlayerState,
+  VisualEffectEvent,
+} from '../game/types'
 import { GuestSession, HostSession } from '../net/hostSession'
 import { LocalChannelTransport } from '../net/localChannelTransport'
 import { PeerRoomTransport } from '../net/peerTransport'
@@ -74,6 +83,9 @@ export class DriftwoodApp {
   private toastTimer: number | null = null
   private passHumanNameInput = ''
   private hypnotistFirstId: string | null = null
+  private activeEffect: VisualEffectEvent | null = null
+  private lastSeenEffectId: string | null = null
+  private fxTimer: number | null = null
 
   constructor(root: HTMLElement) {
     this.root = root
@@ -121,6 +133,12 @@ export class DriftwoodApp {
     this.showPhraseModal = false
     this.showChatHistoryModal = false
     this.infoModal = null
+    if (this.fxTimer !== null) {
+      window.clearTimeout(this.fxTimer)
+      this.fxTimer = null
+    }
+    this.activeEffect = null
+    this.lastSeenEffectId = null
   }
 
   public async startQuickSolo(totalPlayers = 6, opts?: Partial<GameOptions>): Promise<void> {
@@ -231,6 +249,18 @@ export class DriftwoodApp {
     this.viewState = st
     if (st.phase !== 'LOBBY' && this.screen === 'lobby') {
       this.screen = 'play'
+    }
+    if (st.lastEffect && st.lastEffect.id !== this.lastSeenEffectId) {
+      this.lastSeenEffectId = st.lastEffect.id
+      this.activeEffect = st.lastEffect
+      if (this.fxTimer !== null) {
+        window.clearTimeout(this.fxTimer)
+      }
+      this.fxTimer = window.setTimeout(() => {
+        this.fxTimer = null
+        this.activeEffect = null
+        this.render()
+      }, 2400)
     }
     if (snd) sound.play(snd)
     this.render()
@@ -681,7 +711,10 @@ export class DriftwoodApp {
     const me = s.players.find((p) => p.id === (s.viewerId ?? this.localHumanId))
     const living = s.players.filter((p) => p.alive)
     const leader = s.players[s.leaderIndex]
-    const shell = el('div', s.players.length > 6 ? 'play-shell is-many' : 'play-shell')
+    const shell = el(
+      'div',
+      `play-shell${s.players.length > 6 ? ' is-many' : ''}${this.quality === 'low' ? ' is-low-quality' : ''}`
+    )
 
     // Pass & Play Privacy Shield
     if (s.mode === 'pass_and_play' && s.phase !== 'GAME_OVER') {
@@ -794,7 +827,10 @@ export class DriftwoodApp {
     if (s.roundMods.forbiddenAction) statusParts.push(`🚧禁止:${s.roundMods.forbiddenAction}`)
     if (s.roundMods.taxedResource) statusParts.push(`💰課税:${s.roundMods.taxedResource}`)
     if (s.roundMods.nextWeatherPeekedByLeader) statusParts.push(`🔮明日:${s.roundMods.nextWeatherPeekedByLeader.label}`)
-    if (s.lastBallDraw) {
+    const fxIsNewer = Boolean(
+      s.lastEffect && (!s.lastBallDraw || s.lastEffect.timestamp >= s.lastBallDraw.timestamp)
+    )
+    if (s.lastBallDraw && !fxIsNewer) {
       const b = s.lastBallDraw
       const ballsStr = b.balls.map((x) => (x.color === 'black' ? '⚫🐍' : `⚪${x.fish}`)).join(' ')
       statusParts.push(
@@ -805,8 +841,14 @@ export class DriftwoodApp {
             : `🪵 ${b.playerName}: [${ballsStr}] → 木+${b.gained}`
       )
     }
-    const hasHighlight = statusParts.length > 0
-    const statusTxt = hasHighlight ? statusParts.join(' ｜ ') : s.logs[0]?.text ?? `Day${s.round} サバイバル中`
+    const useEffectStatus = fxIsNewer && statusParts.length === 0 && s.lastEffect !== null
+    const hasHighlight = statusParts.length > 0 || useEffectStatus
+    const statusTxt =
+      useEffectStatus && s.lastEffect
+        ? `${s.lastEffect.icon} ${s.lastEffect.detail}`
+        : hasHighlight
+          ? statusParts.join(' ｜ ')
+          : s.logs[0]?.text ?? `Day${s.round} サバイバル中`
     colBoard.appendChild(el('div', `status-slot${hasHighlight ? ' is-highlight' : ''}`, statusTxt))
 
     // Players Grid (3 cols <= 6 players, 4 cols >= 7 players; fixed height slots)
@@ -821,12 +863,16 @@ export class DriftwoodApp {
       const isMe = me?.id === p.id
       const isActor = s.phase === 'ACTION' && currentActor?.id === p.id && p.alive
       const isAccused = s.phase === 'LAST_STAND' && s.shortage?.accusedPlayerId === p.id
+      const isFxActor = this.activeEffect?.actorId === p.id
+      const isFxTarget = this.activeEffect?.targetId === p.id
       const cls = [
         'player-tile',
         isMe ? 'is-me' : '',
         isActor ? 'is-active' : '',
         !p.alive ? 'is-dead' : '',
         isAccused ? 'is-accused' : '',
+        isFxActor ? 'is-fx-actor' : '',
+        isFxTarget ? 'is-fx-target' : '',
       ]
         .filter(Boolean)
         .join(' ')
@@ -885,6 +931,20 @@ export class DriftwoodApp {
     body.appendChild(colControls)
     shell.appendChild(body)
 
+    if (this.activeEffect) {
+      const fx = this.activeEffect
+      const cutin = el('div', `fx-cutin fx-${fx.kind}`)
+      cutin.appendChild(el('div', 'fx-icon', fx.icon))
+      const fxBody = el('div', 'fx-body')
+      const fxHead = el('div', 'fx-head')
+      fxHead.appendChild(el('span', 'fx-badge', fx.badge))
+      fxHead.appendChild(el('span', 'fx-title', fx.title))
+      fxBody.appendChild(fxHead)
+      fxBody.appendChild(el('div', 'fx-detail', fx.detail))
+      cutin.appendChild(fxBody)
+      shell.appendChild(cutin)
+    }
+
     // Tap-to-reveal Modals
     if (this.showWoodModal && me) this.renderWoodRiskModal(shell, s, me)
     if (this.showResourceModal) this.renderResourceModal(shell, s, needW, needF, needR)
@@ -899,6 +959,7 @@ export class DriftwoodApp {
     this.islandCanvas = new IslandCanvas(canvas)
     this.islandCanvas.setQuality(this.quality)
     this.islandCanvas.setState(s)
+    this.islandCanvas.setEffect(this.activeEffect)
     this.islandCanvas.start()
   }
 

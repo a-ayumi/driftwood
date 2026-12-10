@@ -48,6 +48,21 @@ export interface DrawnBallResult {
   timestamp: number
 }
 
+export type VisualEffectKind = 'event' | 'ability' | 'card' | 'equip' | 'gun' | 'shield'
+
+export interface VisualEffectEvent {
+  id: string
+  kind: VisualEffectKind
+  icon: string
+  badge: string
+  title: string
+  detail: string
+  actorId?: string
+  targetId?: string
+  tone: 'info' | 'good' | 'warn' | 'danger'
+  timestamp: number
+}
+
 export interface ChatMessage {
   id: string
   playerId: string
@@ -180,6 +195,7 @@ export interface GameState {
   roundMods: RoundModifiers
   shortage: ShortageContext | null
   lastBallDraw: DrawnBallResult | null
+  lastEffect: VisualEffectEvent | null
   pendingTrades: PendingTrade[]
   logs: LogEntry[]
   chat: ChatMessage[]
