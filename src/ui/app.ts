@@ -663,7 +663,6 @@ export class DriftwoodApp {
     addToggle('拡張：漂着品カード +20枚', s.options.useExpansionCards, 'useExpansionCards')
     addToggle('拡張：キャラクター能力 (20種)', s.options.useExpansionCharacters, 'useExpansionCharacters')
     addToggle('拡張：先客イベント (Lv1〜3)', s.options.useExpansionEvents, 'useExpansionEvents')
-    addToggle('死者の声（脱落者も投票参加）', s.options.voiceOfTheDead, 'voiceOfTheDead')
 
     const tourRow = el('div', 'toggle-row')
     tourRow.appendChild(el('span', '', 'トーナメント得点'))
@@ -1132,7 +1131,8 @@ export class DriftwoodApp {
 
       const canIVote = Boolean(
         me &&
-          (me.alive ? !me.sick : s.options.voiceOfTheDead) &&
+          me.alive &&
+          !me.sick &&
           !ctx.votes[me.id] &&
           (!ctx.crystalOrbPendingIds.includes(me.id) || ctx.crystalOrbRevealDone)
       )
@@ -1156,7 +1156,13 @@ export class DriftwoodApp {
         }
         box.appendChild(vGrid)
       } else {
-        box.appendChild(el('div', 'muted-note', '⏳ 投票集計中…'))
+        box.appendChild(
+          el(
+            'div',
+            'muted-note',
+            me && !me.alive ? '💀 脱落済み（観戦中）' : me && me.sick ? '🐍 毒マヒ中のため投票不可' : '⏳ 投票集計中…'
+          )
+        )
       }
       parent.appendChild(box)
       return

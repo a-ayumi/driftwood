@@ -33,7 +33,6 @@ export interface GameOptions {
   useExpansionCards: boolean
   useExpansionCharacters: boolean
   useExpansionEvents: boolean
-  voiceOfTheDead: boolean
   tournamentMode: 'cooperative' | 'solitary'
 }
 

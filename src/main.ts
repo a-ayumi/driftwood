@@ -47,7 +47,6 @@ function runSimulation(games = 20, players = 6, useExpansion = false): Simulatio
         useExpansionCards: useExpansion,
         useExpansionCharacters: useExpansion,
         useExpansionEvents: useExpansion,
-        voiceOfTheDead: true,
         tournamentMode: 'cooperative',
       },
     })

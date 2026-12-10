@@ -89,12 +89,14 @@ def main():
                     sizes: [doc.scrollHeight, doc.clientHeight],
                     topBtnTop: tr ? tr.top : null,
                     footerClearance: fr ? (844 - fr.bottom) : null,
+                    hasDeadVoiceToggle: document.body.innerText.includes('死者の声'),
                 };
             }""")
             print("LOBBY_CHECK:", lobby_check)
             assert lobby_check["docOk"], f"Lobby overflow: {lobby_check}"
             assert lobby_check["topBtnTop"] is not None and lobby_check["topBtnTop"] >= 38, f"Lobby topbar too close to top: {lobby_check}"
             assert lobby_check["footerClearance"] is not None and lobby_check["footerClearance"] >= 20, f"Lobby footer too close to bottom: {lobby_check}"
+            assert not lobby_check["hasDeadVoiceToggle"], f"Dead voices toggle still present: {lobby_check}"
             page.screenshot(path=os.path.join(SHOTS, "mobile_lobby_qr.png"))
 
             # Start Quick Solo 6-player (with expansion characters enabled to test visual richness)
@@ -261,6 +263,30 @@ def main():
                 assert drift <= 1.0, f"Layout jitter detected on '{key}' ({vals}, drift={drift}px)!"
 
             page.screenshot(path=os.path.join(SHOTS, "mobile_voting.png"))
+
+            # Verify eliminated players have zero voting eligibility (no Voices of the Dead)
+            dead_vote_check = page.evaluate("""() => {
+                const eng = window.__driftwood.engine;
+                const deadP = eng.state.players[2];
+                const prevAlive = deadP.alive;
+                deadP.alive = false;
+                deadP.speechBubble = null;
+                eng.setSpeech(deadP.id, '幽霊の発言テスト');
+                const voters = eng.getEligibleVoters();
+                const res = eng.applyIntent(deadP.id, { type: 'CAST_VOTE', targetId: eng.state.players[1].id });
+                const speechAfter = deadP.speechBubble;
+                deadP.alive = prevAlive;
+                return {
+                    allVotersAlive: voters.every(p => p.alive),
+                    deadInVoters: voters.some(p => p.id === deadP.id),
+                    voteOk: res.ok,
+                    speechAfter,
+                };
+            }""")
+            print("DEAD_VOTE_CHECK:", dead_vote_check)
+            assert dead_vote_check["allVotersAlive"] and not dead_vote_check["deadInVoters"], f"Dead player included in eligible voters: {dead_vote_check}"
+            assert dead_vote_check["voteOk"] is False, f"Dead player vote unexpectedly succeeded: {dead_vote_check}"
+            assert dead_vote_check["speechAfter"] is None, f"Dead player received speech bubble: {dead_vote_check}"
 
             # Screenshot 6: Result screen
             page.evaluate("""() => {

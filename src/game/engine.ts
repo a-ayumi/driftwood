@@ -96,7 +96,6 @@ export class GameEngine {
         useExpansionCards: params.options?.useExpansionCards ?? false,
         useExpansionCharacters: params.options?.useExpansionCharacters ?? false,
         useExpansionEvents: params.options?.useExpansionEvents ?? false,
-        voiceOfTheDead: params.options?.voiceOfTheDead ?? true,
         tournamentMode: params.options?.tournamentMode ?? 'cooperative',
       },
       players: [
@@ -232,7 +231,7 @@ export class GameEngine {
 
   public setSpeech(playerId: string, text: string): void {
     const p = this.getPlayer(playerId)
-    if (!p) return
+    if (!p || !p.alive) return
     p.speechBubble = text.slice(0, 36)
     p.speechUntil = Date.now() + 4500
   }
@@ -1585,7 +1584,7 @@ export class GameEngine {
     }
     const voters = this.getEligibleVoters()
     if (voters.length === 0) {
-      // All living players sick & no voice of dead -> random candidate dies
+      // All living players sick -> random candidate dies
       const victim = candidates[Math.floor(this.rand() * candidates.length)]!
       ctx.accusedPlayerId = victim.id
       this.enterLastStand(victim)
@@ -1615,10 +1614,7 @@ export class GameEngine {
   }
 
   public getEligibleVoters(): PlayerState[] {
-    return this.state.players.filter((p) => {
-      if (p.alive) return !p.sick
-      return this.state.options.voiceOfTheDead
-    })
+    return this.state.players.filter((p) => p.alive && !p.sick)
   }
 
   private castSurvivalVote(playerId: string, targetId: string): ActionResult {
@@ -2582,6 +2578,14 @@ export class GameEngine {
       ctx.accusedPlayerId = null
       ctx.tieCandidates = []
     }
+
+    if (this.state.phase === 'ACTION') {
+      if (this.getLivingPlayers().length === 0) {
+        this.triggerGameOver('all_dead', '島に生存者がいなくなった…')
+      } else {
+        this.advanceActorIfDoneOrSick()
+      }
+    }
   }
 
   private offerTrade(fromId: string, toId: string, cardUid: string): ActionResult {
@@ -2760,6 +2764,7 @@ export class GameEngine {
   }
 
   private triggerGameOver(outcome: 'escaped' | 'all_dead' | 'hurricane_wiped', reason: string): void {
+    if (this.state.phase === 'GAME_OVER') return
     this.state.phase = 'GAME_OVER'
     const survivors = outcome === 'escaped' ? this.getLivingPlayers() : []
     const survivorIds = survivors.map((p) => p.id)
