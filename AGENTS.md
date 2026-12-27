@@ -54,3 +54,4 @@
 - 直してもらうときは技法の名前で頼む（「長すぎる関数を関数の抽出で分けて」など）。直す前に今の動きをテストで固定する
 - ブラウザ・アプリ・Mac の操作など、Claude Code でできることは全部 Claude Code でやる（やり方は hub の `resources/ai-tools/20261227_ClaudeCodeでできる操作は全部任せる（ブラウザ・アプリ・Mac）.md`）。**マージは自動**（確かめが通ったら AI が main に取り込む）
 - Apple・Google のベストプラクティスで取り入れられること（2026-12-27 調べ）: まず PWA に（`manifest.webmanifest`・Service Worker）→ Google Play へ・`prefers-reduced-motion`
+- 見た目を上げたいときは hub の `resources/gamedev/kit/templates/仕上げのお願い文.md` を頼みごとの下に貼る（自分の画面を撮って直し続ける・続けたコマでちらつきを見る・新しいサブエージェントに批評させる）
