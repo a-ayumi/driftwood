@@ -45,10 +45,11 @@
 - `window.__driftwood`：`.engine` / `.state()` / `.startQuickSolo(players, opts)` / `.stepCpu(n)` / `.forcePhase(...)` / `.forceShortage(...)` / `.setWeather(...)` / `.setQuality('high'|'low')` / `.runSimulation(games, players, useExpansion)`
 
 ## 共通のノウハウ（hub から・2026-12-27）
-- ゲーム作りの共通のやり方は hub（a-ayumi/hub）の `resources/gamedev/kit/`（正本。README の 12 か条から）。クラウドで読むときは hub をつなぐ
+- ゲーム作りの共通のやり方は hub（a-ayumi/hub）の `resources/gamedev/kit/`（正本。README の 13 か条から）。クラウドで読むときは hub をつなぐ
   - iPhone アプリにする: `08_iPhoneアプリにする.md`／素材・効果音・紹介動画・宣伝: `09_素材と音と宣伝.md`／つまずいたら: `07_失敗と学び.md`
 - **1 PR = 1 テーマ**。出した PR にあとからコミットを足さない（追加は新しい PR）。作業の最初に前の PR がマージされたか調べる
 - 同じミスを 2 回したら `docs/lessons.md`（失敗図鑑）に 1 行足す。作業の最初に読む。ほかのゲームでも効くことは hub の kit `07_失敗と学び.md` にも書き戻す
 - 同じやり方の再試行は 3 回まで。だめなら原因を調べ直すか別の方法へ。それでもだめなら、試したことと結果を書いて人に聞く
 - 大きめの変更は、作った会話とは別の会話（か `/code-review`）で見てもらう
 - 直してもらうときは技法の名前で頼む（「長すぎる関数を関数の抽出で分けて」など）。直す前に今の動きをテストで固定する
+- ブラウザ・アプリ・Mac の操作など、Claude Code でできることは全部 Claude Code でやる（やり方は hub の `resources/ai-tools/20261227_ClaudeCodeでできる操作は全部任せる（ブラウザ・アプリ・Mac）.md`）。**マージは自動**（確かめが通ったら AI が main に取り込む）
