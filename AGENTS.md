@@ -55,4 +55,4 @@
 - ブラウザ・アプリ・Mac の操作など、Claude Code でできることは全部 Claude Code でやる（やり方は hub の `resources/ai-tools/20261227_ClaudeCodeでできる操作は全部任せる（ブラウザ・アプリ・Mac）.md`）。**マージは自動**（確かめが通ったら AI が main に取り込む）
 - Apple・Google のベストプラクティスで取り入れられること（2026-12-27 調べ）: まず PWA に（`manifest.webmanifest`・Service Worker）→ Google Play へ・`prefers-reduced-motion`
 - 見た目を上げたいときは hub の `resources/gamedev/kit/templates/仕上げのお願い文.md` を頼みごとの下に貼る（自分の画面を撮って直し続ける・続けたコマでちらつきを見る・新しいサブエージェントに批評させる）
-- 外の部品・道具は、お金がかかる・登録が要る・外のサーバーに送る物は基本 NG。中身を読んで確かめた物だけ（ダウンロードして手元で使うのは良い）。確かめ方は hub の `.claude/skills/repo-scout/`
+- 外の部品・道具は、お金がかかる・登録が要る・外のサーバーに送る物は基本 NG（例外で OK: Gemini API・Google Flow・画像の生成・公式のもの）。中身を読んで確かめた物だけ（ダウンロードして手元で使うのは良い）。NG でも良さそうな物は、決まりに合う代わりと比較の表で見せて利用者が選ぶ。確かめ方は hub の `.claude/skills/repo-scout/`
