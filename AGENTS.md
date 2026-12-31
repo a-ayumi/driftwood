@@ -56,4 +56,4 @@
 - Apple・Google のベストプラクティスで取り入れられること（2026-12-27 調べ）: まず PWA に（`manifest.webmanifest`・Service Worker）→ Google Play へ・`prefers-reduced-motion`
 - 見た目を上げたいときは hub の `resources/gamedev/kit/templates/仕上げのお願い文.md` を頼みごとの下に貼る（自分の画面を撮って直し続ける・続けたコマでちらつきを見る・新しいサブエージェントに批評させる）
 - 外の部品・道具は、お金がかかる・登録が要る・外のサーバーに送る物は基本 NG（例外で OK: Gemini API・Google Flow・画像の生成・公式のもの）。中身を読んで確かめた物だけ（ダウンロードして手元で使うのは良い）。NG でも良さそうな物は、決まりに合う代わりと比較の表で見せて利用者が選ぶ。確かめ方は hub の `.claude/skills/repo-scout/`
-- 入れてあるスキル（2026-12-29・hub の kit/skills が正本）: `.claude/skills/`（Claude Code）と `.agents/skills/`（Antigravity）に同じ物。仕様→計画→少しずつ作る→直す→見直し→速さ→安全→出す（addyosmani/agent-skills）と gemini-api-dev（Gemini API を使うとき）。直すときは hub を直して配り直す
+- 入れてあるスキル（2026-12-29・hub の kit/skills が正本）: `.claude/skills/`（Claude Code）と `.agents/skills/`（Antigravity）に同じ物。仕様→計画→少しずつ作る→直す→見直し→速さ→安全→出す（addyosmani/agent-skills）と gemini-api-dev（Gemini API を使うとき）と ui-ux-pro-max（メニュー・設定・結果画面の見た目と使いやすさ）。直すときは hub を直して配り直す
